@@ -1,5 +1,5 @@
 name: "MathGuard Security & Compatibility Gate"
-description: "Formally verify Postgres RLS & Firestore rules, replay exploits in real engines, test real app flows, and audit backend endpoints with SARIF output."
+description: "Formally verify Postgres RLS & Firestore rules, replay exploits, test app flows, and audit backends with SARIF."
 branding:
   icon: "shield"
   color: "green"
