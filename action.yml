@@ -1,0 +1,239 @@
+name: "MathGuard Security & Compatibility Gate"
+description: "Formally verify Postgres RLS & Firestore rules, replay exploits in real engines, test real app flows, and audit backend endpoints with SARIF output."
+branding:
+  icon: "shield"
+  color: "green"
+
+inputs:
+  target:
+    description: "Target directory or .sql/.rules file to audit"
+    required: false
+    default: "."
+  command:
+    description: "MathGuard subcommand to run (check, verify, discover, review, compat, backend)"
+    required: false
+    default: "check"
+  replay:
+    description: "Exploit replay mode: true, false, or auto"
+    required: false
+    default: "true"
+  compat:
+    description: "Extracted app-flow compatibility mode: true, false, or auto"
+    required: false
+    default: "auto"
+  backend:
+    description: "Backend & cross-layer scan mode: true, false, or auto"
+    required: false
+    default: "auto"
+  sarif-file:
+    description: "Path where MathGuard writes SARIF v2.1.0 results"
+    required: false
+    default: "mathguard.sarif"
+  lockfile:
+    description: "Optional custom path to .mathguard.yml rule lockfile"
+    required: false
+    default: ""
+  strict-replay:
+    description: "Fail the gate if emulator/Postgres replay runtime is unavailable or skipped (true/false)"
+    required: false
+    default: "false"
+  changed-only:
+    description: "Scope check incrementally to security/DB/client/backend files changed in the PR or push (true/false)"
+    required: false
+    default: "false"
+  base-ref:
+    description: "Optional git base ref for changed-only diff (auto-detects GITHUB_BASE_REF, origin/main, GITHUB_EVENT_BEFORE, HEAD~1)"
+    required: false
+    default: ""
+  changed_only:
+    description: "Deprecated alias for changed-only"
+    required: false
+    default: ""
+  base_ref:
+    description: "Deprecated alias for base-ref"
+    required: false
+    default: ""
+
+outputs:
+  critical-count:
+    description: "Number of critical database rule findings detected"
+    value: ${{ steps.run_mathguard.outputs.critical-count }}
+  compat-broken-count:
+    description: "Number of client app compatibility flows broken by rules"
+    value: ${{ steps.run_mathguard.outputs.compat-broken-count }}
+  sarif-file:
+    description: "Generated SARIF v2.1.0 report file path"
+    value: ${{ steps.run_mathguard.outputs.sarif-file }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Cache Python pip & Tree-sitter wheels
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/pip
+          ~/.cache/mathguard/wheels
+        key: ${{ runner.os }}-mathguard-pip-${{ hashFiles(format('{0}/pyproject.toml', github.action_path)) }}
+        restore-keys: |
+          ${{ runner.os }}-mathguard-pip-
+
+    - name: Cache MathGuard Firestore Replay node_modules & Emulator JAR
+      if: ${{ inputs.replay != 'false' || inputs.compat != 'false' }}
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/mathguard/firestore_replay/node_modules
+          ~/.cache/firebase/emulators
+        key: ${{ runner.os }}-mathguard-replay-${{ hashFiles(format('{0}/mathguard/.mathguard_cache/firestore_replay/package.json', github.action_path)) }}
+        restore-keys: |
+          ${{ runner.os }}-mathguard-replay-
+
+    - name: Install MathGuard
+      shell: bash
+      run: |
+        WHEEL_DIR="$HOME/.cache/mathguard/wheels"
+        mkdir -p "$WHEEL_DIR"
+        if [ -z "$(ls -A "$WHEEL_DIR" 2>/dev/null)" ]; then
+          python -m pip install --upgrade pip wheel setuptools >/dev/null
+          python -m pip wheel --wheel-dir "$WHEEL_DIR" --no-build-isolation "${{ github.action_path }}" >/dev/null
+        fi
+        python -m pip install --no-index --find-links "$WHEEL_DIR" "${{ github.action_path }}" >/dev/null || \
+          python -m pip install --no-build-isolation "${{ github.action_path }}" >/dev/null
+
+        REPLAY_CACHE="$HOME/.cache/mathguard/firestore_replay"
+        mkdir -p "$REPLAY_CACHE"
+        cp -f "${{ github.action_path }}/mathguard/.mathguard_cache/firestore_replay/package.json" "$REPLAY_CACHE/package.json"
+        cp -f "${{ github.action_path }}/mathguard/.mathguard_cache/firestore_replay/runner.mjs" "$REPLAY_CACHE/runner.mjs"
+        if [ "${{ inputs.replay }}" != "false" ] || [ "${{ inputs.compat }}" != "false" ]; then
+          if command -v npm >/dev/null 2>&1 && [ ! -d "$REPLAY_CACHE/node_modules/@firebase/rules-unit-testing" ]; then
+            npm --prefix "$REPLAY_CACHE" install --prefer-offline --no-audit --no-fund >/dev/null 2>&1 || true
+          fi
+        fi
+
+    - name: Run MathGuard Security Gate
+      id: run_mathguard
+      shell: bash
+      env:
+        MATHGUARD_REPLAY_CACHE_DIR: ${{ env.HOME }}/.cache/mathguard/firestore_replay
+        GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+      run: |
+        set -euo pipefail
+        CMD="${{ inputs.command }}"
+        TARGET="${{ inputs.target }}"
+        SARIF_OUT="${{ inputs.sarif-file }}"
+        LOCKFILE="${{ inputs.lockfile }}"
+        REPLAY_MODE="${{ inputs.replay }}"
+        COMPAT_MODE="${{ inputs.compat }}"
+        BACKEND_MODE="${{ inputs.backend }}"
+        STRICT_REPLAY="${{ inputs.strict-replay }}"
+        CHANGED_ONLY_PRIMARY="${{ inputs.changed-only }}"
+        CHANGED_ONLY_ALIAS="${{ inputs.changed_only }}"
+        if [ "$CHANGED_ONLY_PRIMARY" = "true" ] || [ "$CHANGED_ONLY_ALIAS" = "true" ]; then
+          CHANGED_ONLY="true"
+        else
+          CHANGED_ONLY="false"
+        fi
+        BASE_REF="${{ inputs.base-ref || inputs.base_ref }}"
+
+        ARGS=("$CMD" "$TARGET" "--format" "sarif" "--output" "$SARIF_OUT")
+
+        if [ -n "$LOCKFILE" ]; then
+          ARGS+=("--lockfile" "$LOCKFILE")
+        fi
+
+        if [ "$CMD" = "review" ]; then
+          ARGS+=("--non-interactive")
+        fi
+
+        if [ "$CMD" = "check" ] || [ "$CMD" = "verify" ] || [ "$CMD" = "discover" ] || [ "$CMD" = "review" ]; then
+          if [ "$REPLAY_MODE" = "true" ]; then
+            ARGS+=("--replay")
+          elif [ "$REPLAY_MODE" = "false" ]; then
+            ARGS+=("--no-replay")
+          fi
+
+          if [ "$COMPAT_MODE" = "true" ]; then
+            ARGS+=("--compat")
+          elif [ "$COMPAT_MODE" = "false" ]; then
+            ARGS+=("--no-compat")
+          fi
+
+          if [ "$BACKEND_MODE" = "true" ]; then
+            ARGS+=("--backend")
+          elif [ "$BACKEND_MODE" = "false" ]; then
+            ARGS+=("--no-backend")
+          fi
+        fi
+
+        if [ "$CMD" = "check" ] && [ "$STRICT_REPLAY" = "true" ]; then
+          ARGS+=("--strict-replay")
+        fi
+
+        if [ "$CMD" = "check" ] && [ "$CHANGED_ONLY" = "true" ]; then
+          ARGS+=("--changed-only")
+          if [ -n "$BASE_REF" ]; then
+            ARGS+=("--base-ref" "$BASE_REF")
+          fi
+        fi
+
+        EXIT_CODE=0
+        mathguard "${ARGS[@]}" > /dev/null || EXIT_CODE=$?
+
+        COUNTS=$(python - "$SARIF_OUT" "$EXIT_CODE" "$CHANGED_ONLY" "$REPLAY_MODE" "$COMPAT_MODE" "$BACKEND_MODE" <<'PY'
+        import json, os, sys
+        path, ec, co_flag, rep_m, cmp_m, be_m = sys.argv[1:7]
+        props = {}
+        if os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            props = (data.get("runs") or [{}])[0].get("properties") or {}
+        rules_checked = int(props.get("rulesChecked", 0) or 0)
+        crit = int(props.get("criticalCount", 0) or 0)
+        broken = int(props.get("compatBrokenCount", 0) or 0)
+        backend_v = int(props.get("backendVulnCount", 0) or 0)
+        co_mode = props.get("changedOnlyMode") or ("changed-only" if co_flag == "true" else "full")
+        co_summary = props.get("changedOnlySummary") or ""
+        runtime_mode = f"scope={co_mode}, replay={rep_m}, compat={cmp_m}, backend={be_m}"
+        status_label = "PASS" if str(ec) == "0" else "BLOCKED"
+
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            lines = [
+                f"## MathGuard Security & Compatibility Gate ({status_label})",
+                "",
+                "| Metric | Value |",
+                "| --- | ---: |",
+                f"| Rules Checked | {rules_checked} |",
+                f"| Critical Rule Bugs | {crit} |",
+                f"| Broken App Compat Flows | {broken} |",
+                f"| Backend / Cross-Layer Findings | {backend_v} |",
+                f"| Runtime Mode | `{runtime_mode}` |",
+            ]
+            if co_summary:
+                lines.append("")
+                lines.append(f"> {co_summary}")
+            lines.append("")
+            with open(summary_path, "a", encoding="utf-8") as sf:
+                sf.write("\n".join(lines))
+
+        print(f"{crit} {broken}")
+        PY
+        )
+
+        CRIT_COUNT="${COUNTS%% *}"
+        BROKEN_COUNT="${COUNTS##* }"
+
+        {
+          echo "critical-count=$CRIT_COUNT"
+          echo "compat-broken-count=$BROKEN_COUNT"
+          echo "sarif-file=$SARIF_OUT"
+        } >> "$GITHUB_OUTPUT"
+
+        echo "MathGuard completed (exit=$EXIT_CODE, critical=$CRIT_COUNT, compat_broken=$BROKEN_COUNT, sarif=$SARIF_OUT)"
+        exit "$EXIT_CODE"

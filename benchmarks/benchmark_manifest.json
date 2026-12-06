@@ -1,0 +1,866 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-01T16:56:02Z",
+  "repo_root_relative": ".benchmark_repos",
+  "total_repos": 26,
+  "stack_counts": {
+    "firebase": 13,
+    "supabase": 13
+  },
+  "repos": [
+    {
+      "name": "vuejs/vuefire",
+      "local_dir": "vuejs__vuefire",
+      "url": "https://github.com/vuejs/vuefire",
+      "clone_url": "https://github.com/vuejs/vuefire.git",
+      "commit_sha": "efec2403e6137fc3ad051ede1808e3b383b25710",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 3899,
+      "language": "TypeScript",
+      "description": "\ud83d\udd25 Firebase bindings for Vue.js",
+      "entry_paths": {
+        "rules_files": [
+          "packages/nuxt/playground/firestore.rules",
+          "playground/firestore.rules"
+        ],
+        "rules_line_counts": {
+          "packages/nuxt/playground/firestore.rules": 53,
+          "playground/firestore.rules": 42
+        },
+        "functions_dirs": [
+          "functions",
+          "playground/functions"
+        ],
+        "client_dirs": [
+          "docs",
+          "functions",
+          "packages",
+          "playground",
+          "scripts",
+          "size-checks",
+          "src",
+          "tests"
+        ],
+        "firebase_json": [
+          "firebase.json",
+          "packages/nuxt/playground/firebase.json",
+          "playground/firebase.json"
+        ],
+        "client_file_count": 98
+      }
+    },
+    {
+      "name": "Flowdesktech/flowvault",
+      "local_dir": "Flowdesktech__flowvault",
+      "url": "https://github.com/Flowdesktech/flowvault",
+      "clone_url": "https://github.com/Flowdesktech/flowvault.git",
+      "commit_sha": "7aa31360a51787ac87654e1b8da093794c95fd31",
+      "default_branch": "master",
+      "stack": "firebase",
+      "stars": 82,
+      "language": "TypeScript",
+      "description": "Privacy-first notepad: Argon2id + AES-256-GCM, hidden-volume plausible deniability (N notebooks per URL), optimistic concurrency, dead-man's switch, drand/tlock time-locked notes, and one-shot encrypted send. Next.js frontend, Firebase Functions, auditable Firestore rules. MIT.",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 208
+        },
+        "functions_dirs": [
+          "functions"
+        ],
+        "client_dirs": [
+          "functions",
+          "src"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 105
+      }
+    },
+    {
+      "name": "t04glovern/catbox",
+      "local_dir": "t04glovern__catbox",
+      "url": "https://github.com/t04glovern/catbox",
+      "clone_url": "https://github.com/t04glovern/catbox.git",
+      "commit_sha": "2c5ab28f9798e337eaf3a71daf067ccbfe2f1bfe",
+      "default_branch": "master",
+      "stack": "firebase",
+      "stars": 72,
+      "language": "Dart",
+      "description": "\ud83d\ude40 A Cat adoption app that displays cats that are up for adoption, utilising Cloud Firestore, Firebase Functions and Google Sign In.",
+      "entry_paths": {
+        "rules_files": [
+          "firebase/firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firebase/firestore.rules": 42
+        },
+        "functions_dirs": [
+          "firebase/functions"
+        ],
+        "client_dirs": [
+          "firebase",
+          "lib",
+          "test"
+        ],
+        "firebase_json": [
+          "firebase/firebase.json"
+        ],
+        "client_file_count": 15
+      }
+    },
+    {
+      "name": "ArpadGBondor/Leave-Management",
+      "local_dir": "ArpadGBondor__Leave-Management",
+      "url": "https://github.com/ArpadGBondor/Leave-Management",
+      "clone_url": "https://github.com/ArpadGBondor/Leave-Management.git",
+      "commit_sha": "c2efcf3104a6ee9cebf80fd4d5e9c9d86ced936e",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 2,
+      "language": "TypeScript",
+      "description": "This Leave Management (HR tool) is a full-stack application with React and Tailwind frontend, Netlify serverless backend functions, and Firebase integration for authentication and Firestore database.",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 49
+        },
+        "functions_dirs": [
+          "netlify/functions"
+        ],
+        "client_dirs": [
+          "lib",
+          "netlify",
+          "src"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 195
+      }
+    },
+    {
+      "name": "M-oliveda/sentient-archive_functions",
+      "local_dir": "M-oliveda__sentient-archive_functions",
+      "url": "https://github.com/M-oliveda/sentient-archive_functions",
+      "clone_url": "https://github.com/M-oliveda/sentient-archive_functions.git",
+      "commit_sha": "4f3960ec5d5387a60e9d7928b05a0deb35fa272f",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 2,
+      "language": "TypeScript",
+      "description": "This repository contains the backend development project called `SentientArchive`. Technologies: Node.js, Typescript, Firebase Cloud Functions, Cloud Firestore",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 97
+        },
+        "functions_dirs": [],
+        "client_dirs": [
+          "scripts",
+          "src",
+          "tests"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 85
+      }
+    },
+    {
+      "name": "MayMourad/SMAC-ADNOCMZ-Khutwa",
+      "local_dir": "MayMourad__SMAC-ADNOCMZ-Khutwa",
+      "url": "https://github.com/MayMourad/SMAC-ADNOCMZ-Khutwa",
+      "clone_url": "https://github.com/MayMourad/SMAC-ADNOCMZ-Khutwa.git",
+      "commit_sha": "208b60c11b3897a878228a627cfd941ce0ce074b",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 1,
+      "language": "TypeScript",
+      "description": "Family walking app (React Native, Expo, Firebase) with a weighted Khutwa Score covered by Jest tests and members-only Firestore rules. Third Place, Khalifa University SMAC 2026.",
+      "entry_paths": {
+        "rules_files": [
+          "docs/firestore.rules"
+        ],
+        "rules_line_counts": {
+          "docs/firestore.rules": 107
+        },
+        "functions_dirs": [],
+        "client_dirs": [
+          "scripts",
+          "src"
+        ],
+        "firebase_json": [
+          "firebase.json",
+          "firestore-tests/firebase.json"
+        ],
+        "client_file_count": 67
+      }
+    },
+    {
+      "name": "sathvik-zoldyck/risk-awareness-platform",
+      "local_dir": "sathvik-zoldyck__risk-awareness-platform",
+      "url": "https://github.com/sathvik-zoldyck/risk-awareness-platform",
+      "clone_url": "https://github.com/sathvik-zoldyck/risk-awareness-platform.git",
+      "commit_sha": "eaf34493442fc83b29fdf0b76aa114c906d49fce",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 1,
+      "language": "TypeScript",
+      "description": "Security awareness and DPDP compliance assessments for companies and employees: role-based dashboards, an AI tutor, and tested Firestore rules. Runs locally with demo data.",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 180
+        },
+        "functions_dirs": [],
+        "client_dirs": [
+          "scripts",
+          "src",
+          "tests"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 106
+      }
+    },
+    {
+      "name": "Abduep53/mathematics-olympiad-platform",
+      "local_dir": "Abduep53__mathematics-olympiad-platform",
+      "url": "https://github.com/Abduep53/mathematics-olympiad-platform",
+      "clone_url": "https://github.com/Abduep53/mathematics-olympiad-platform.git",
+      "commit_sha": "18feaa6f5220cfdb469f5fc402d6c486af1e3840",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 1,
+      "language": "JavaScript",
+      "description": "Mathematics eSports Tournament \u2014 Firebase olympiad platform: Hosting, Auth, Firestore, Cloud Functions, integrity-first contest flows.",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 219
+        },
+        "functions_dirs": [
+          "functions"
+        ],
+        "client_dirs": [
+          "functions",
+          "public"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 61
+      }
+    },
+    {
+      "name": "Javiermder/Tunapp",
+      "local_dir": "Javiermder__Tunapp",
+      "url": "https://github.com/Javiermder/Tunapp",
+      "clone_url": "https://github.com/Javiermder/Tunapp.git",
+      "commit_sha": "5865290f46d92a9505d362aadfbe23353cc6fda7",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 1,
+      "language": "TypeScript",
+      "description": "Cuaderno de campo digital y gesti\u00f3n agr\u00edcola en React Native y TypeScript con backend serverless en Firebase Cloud Functions.",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules",
+          "tests/firebase/fixtures/firestore-before-mobile.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 264,
+          "tests/firebase/fixtures/firestore-before-mobile.rules": 166
+        },
+        "functions_dirs": [],
+        "client_dirs": [
+          "mobile"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 23
+      }
+    },
+    {
+      "name": "mohsinmomin440/campusos-ai-college-erp",
+      "local_dir": "mohsinmomin440__campusos-ai-college-erp",
+      "url": "https://github.com/mohsinmomin440/campusos-ai-college-erp",
+      "clone_url": "https://github.com/mohsinmomin440/campusos-ai-college-erp.git",
+      "commit_sha": "b1ca3979dad669768053422f94d88a6f502c88dd",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 1,
+      "language": "JavaScript",
+      "description": "Multi-tenant AI-powered College Management System (ERP) built with React, Vite, Tailwind CSS, Firebase (Auth/Firestore/Rules), Vercel Serverless & Gemini AI.",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 418
+        },
+        "functions_dirs": [
+          "functions"
+        ],
+        "client_dirs": [
+          "api",
+          "functions",
+          "scripts",
+          "src",
+          "tests"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 79
+      }
+    },
+    {
+      "name": "Tech-aficionado/darestake",
+      "local_dir": "Tech-aficionado__darestake",
+      "url": "https://github.com/Tech-aficionado/darestake",
+      "clone_url": "https://github.com/Tech-aficionado/darestake.git",
+      "commit_sha": "e574bdcd7027708c59316abfde985fefb2c4d8c5",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 1,
+      "language": "TypeScript",
+      "description": "Mutual accountability PWA for two people - assign each other daily dares, miss the deadline and you're automatically fined into a shared Gold Jar. Next.js 16 + Firebase, IST-only date engine, race-safe client-side penalty engine, pair-scoped Firestore rules, 86 tests.",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 136
+        },
+        "functions_dirs": [],
+        "client_dirs": [
+          "public",
+          "src"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 46
+      }
+    },
+    {
+      "name": "naudh123/rentit_clean",
+      "local_dir": "naudh123__rentit_clean",
+      "url": "https://github.com/naudh123/rentit_clean",
+      "clone_url": "https://github.com/naudh123/rentit_clean.git",
+      "commit_sha": "f3dc78e97f75be4efc8043a302cdc02e631a380e",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 0,
+      "language": "Dart",
+      "description": "RentalPins Flutter app + Firebase functions + Firestore rules",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 335
+        },
+        "functions_dirs": [
+          "functions"
+        ],
+        "client_dirs": [
+          "functions",
+          "lib",
+          "test",
+          "web"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 89
+      }
+    },
+    {
+      "name": "lintsinghua/DeepAudit",
+      "local_dir": "lintsinghua__DeepAudit",
+      "url": "https://github.com/lintsinghua/DeepAudit",
+      "clone_url": "https://github.com/lintsinghua/DeepAudit.git",
+      "commit_sha": "8a84674f87ad21e0f2b603fe72f08d12ffc2cd7f",
+      "default_branch": "master",
+      "stack": "supabase",
+      "stars": 7381,
+      "language": "Python",
+      "description": "DeepAudit\uff1a\u4eba\u4eba\u62e5\u6709\u7684 AI \u9ed1\u5ba2\u6218\u961f\uff0c\u8ba9\u6f0f\u6d1e\u6316\u6398\u89e6\u624b\u53ef\u53ca\u3002\u5c0f\u767d\u4e00\u952e\u90e8\u7f72\u8fd0\u884c\uff0c\u81ea\u4e3b\u534f\u4f5c\u5ba1\u8ba1 + \u81ea\u52a8\u5316\u6c99\u7bb1 PoC \u9a8c\u8bc1\u3002\u652f\u6301 Ollama \u79c1\u6709\u90e8\u7f72 \uff0c\u4e00\u952e\u751f\u6210\u62a5\u544a\u3002\u652f\u6301\u4e2d\u8f6c\u7ad9\u3002\u200b\u8ba9\u5b89\u5168\u4e0d\u518d\u6602\u8d35\uff0c\u8ba9\u5ba1\u8ba1\u4e0d\u518d\u590d\u6742\u3002Your AI hacker squad, putting vulnerability hunting within everyone's reach. One-click deployment for beginners, autonomous multi-agent auditing, and automated sandbox PoC verification. ",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/full_schema.sql"
+        ],
+        "total_sql_files": 1,
+        "create_policy_count": 11,
+        "enable_rls_count": 7,
+        "supabase_dirs": [
+          "supabase"
+        ],
+        "app_dirs": [
+          "backend",
+          "frontend",
+          "scripts",
+          "tests"
+        ],
+        "app_file_count": 383
+      }
+    },
+    {
+      "name": "dimthink/PriceAI",
+      "local_dir": "dimthink__PriceAI",
+      "url": "https://github.com/dimthink/PriceAI",
+      "clone_url": "https://github.com/dimthink/PriceAI.git",
+      "commit_sha": "6fd41703cede991046cc52ab285b3cc828f41dad",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 6375,
+      "language": "TypeScript",
+      "description": "AI \u8ba2\u9605\u5361\u7f51\u6e20\u9053\u6bd4\u4ef7\u5de5\u5177\uff1a\u805a\u5408100+\u5361\u7f51\u6e20\u9053\u5305\u542b ChatGPT\u3001Claude\u3001Gemini\u3001Grok \u7b49\u591a\u6e20\u9053\u62a5\u4ef7\uff0c\u5c55\u793a\u6709\u8d27\u6700\u4f4e\u4ef7\u3001\u5e93\u5b58\u72b6\u6001\u548c\u539f\u7ad9\u8d2d\u4e70\u94fe\u63a5\u3002",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/20260508220000_enable_rls.sql",
+          "supabase/migrations/20260508230000_channel_submissions.sql",
+          "supabase/migrations/20260604100000_offer_feedback.sql",
+          "supabase/migrations/20260604113000_site_feedback.sql",
+          "supabase/migrations/20260604183000_collection_jobs.sql",
+          "supabase/migrations/20260605160000_official_subscription_prices.sql",
+          "supabase/migrations/20260605190000_api_model_radar.sql",
+          "supabase/migrations/20260612192000_collector_heartbeats.sql"
+        ],
+        "total_sql_files": 150,
+        "create_policy_count": 1,
+        "enable_rls_count": 25,
+        "supabase_dirs": [
+          "supabase"
+        ],
+        "app_dirs": [
+          "scripts",
+          "src"
+        ],
+        "app_file_count": 375
+      }
+    },
+    {
+      "name": "srizzon/git-city",
+      "local_dir": "srizzon__git-city",
+      "url": "https://github.com/srizzon/git-city",
+      "clone_url": "https://github.com/srizzon/git-city.git",
+      "commit_sha": "f7e7ae5848b1937a96513bacc3d674537c33ae79",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 6011,
+      "language": "TypeScript",
+      "description": "Your GitHub profile as a 3D pixel art building in an interactive city",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/001_initial_schema.sql",
+          "supabase/migrations/003_monetization.sql",
+          "supabase/migrations/005_tighten_rls.sql",
+          "supabase/migrations/007_achievements_social_feed.sql",
+          "supabase/migrations/0091_sky_ads.sql",
+          "supabase/migrations/014_streak_system.sql",
+          "supabase/migrations/015_raid_system.sql",
+          "supabase/migrations/018_streak_rewards.sql",
+          "supabase/migrations/022_email_notifications.sql",
+          "supabase/migrations/024_roadmap_votes.sql"
+        ],
+        "total_sql_files": 189,
+        "create_policy_count": 22,
+        "enable_rls_count": 25,
+        "supabase_dirs": [
+          "supabase"
+        ],
+        "app_dirs": [
+          ".claude",
+          "packages",
+          "party",
+          "public",
+          "src"
+        ],
+        "app_file_count": 1110
+      }
+    },
+    {
+      "name": "supabase/mcp",
+      "local_dir": "supabase__mcp",
+      "url": "https://github.com/supabase/mcp",
+      "clone_url": "https://github.com/supabase/mcp.git",
+      "commit_sha": "a603b3a867fe7ef8ab5428b296110ca1d011912b",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 3032,
+      "language": "TypeScript",
+      "description": "Connect Supabase to your AI assistants",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/20250109000000_add_todo_policies.sql"
+        ],
+        "total_sql_files": 6,
+        "create_policy_count": 4,
+        "enable_rls_count": 1,
+        "supabase_dirs": [
+          "supabase"
+        ],
+        "app_dirs": [
+          "packages",
+          "scripts"
+        ],
+        "app_file_count": 193
+      }
+    },
+    {
+      "name": "ArnasDon/wacrm",
+      "local_dir": "ArnasDon__wacrm",
+      "url": "https://github.com/ArnasDon/wacrm",
+      "clone_url": "https://github.com/ArnasDon/wacrm.git",
+      "commit_sha": "6dbeb5bf94d4cf01be351272d0d45b64b1a684d4",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 2867,
+      "language": "TypeScript",
+      "description": "Self-hostable CRM template for WhatsApp \u2014 shared inbox, contacts, sales pipelines, broadcasts, and no-code automations. Fork it, brand it, host it.",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/001_initial_schema.sql",
+          "supabase/migrations/006_automations.sql",
+          "supabase/migrations/008_profile_avatars_storage.sql",
+          "supabase/migrations/009_message_actions.sql",
+          "supabase/migrations/010_flows.sql",
+          "supabase/migrations/016_flow_media.sql",
+          "supabase/migrations/017_account_sharing.sql",
+          "supabase/migrations/020_account_sharing_followups.sql",
+          "supabase/migrations/023_chat_media.sql",
+          "supabase/migrations/024_member_presence.sql"
+        ],
+        "total_sql_files": 59,
+        "create_policy_count": 127,
+        "enable_rls_count": 28,
+        "supabase_dirs": [
+          "src/lib/supabase",
+          "supabase"
+        ],
+        "app_dirs": [
+          "mcp-server",
+          "public",
+          "src"
+        ],
+        "app_file_count": 535
+      }
+    },
+    {
+      "name": "scosman/CMSaasStarter",
+      "local_dir": "scosman__CMSaasStarter",
+      "url": "https://github.com/scosman/CMSaasStarter",
+      "clone_url": "https://github.com/scosman/CMSaasStarter.git",
+      "commit_sha": "2e61406c0764585031b40e657ebebf50187c8429",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 2374,
+      "language": "Svelte",
+      "description": "A modern SaaS template/boilerplate built with SvelteKit, Tailwind, and Supabase. Includes marketing page, blog, subscriptions, auth, user dashboard, user settings, pricing page, and more.",
+      "entry_paths": {
+        "sql_files": [
+          "database_migration.sql",
+          "supabase/migrations/20240730010101_initial.sql"
+        ],
+        "total_sql_files": 3,
+        "create_policy_count": 10,
+        "enable_rls_count": 6,
+        "supabase_dirs": [
+          "supabase"
+        ],
+        "app_dirs": [
+          "src"
+        ],
+        "app_file_count": 39
+      }
+    },
+    {
+      "name": "lucasastorian/llmwiki",
+      "local_dir": "lucasastorian__llmwiki",
+      "url": "https://github.com/lucasastorian/llmwiki",
+      "clone_url": "https://github.com/lucasastorian/llmwiki.git",
+      "commit_sha": "4d887e8378237fd4042ccd268a731059b6b87f20",
+      "default_branch": "master",
+      "stack": "supabase",
+      "stars": 1806,
+      "language": "Python",
+      "description": "Open Source Implementation of Karpathy's LLM Wiki. Upload documents, connect your Claude account via MCP, and have it write your wiki ! ",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/001_initial.sql",
+          "supabase/migrations/002_document_references.sql",
+          "supabase/migrations/004_document_references_write_policies.sql",
+          "supabase/migrations/010_knowledge_base_events.sql",
+          "tests/helpers/schema.sql",
+          "supabase/migrations/009_quiz_grade_quota.sql"
+        ],
+        "total_sql_files": 14,
+        "create_policy_count": 20,
+        "enable_rls_count": 18,
+        "supabase_dirs": [
+          "supabase",
+          "web/src/lib/supabase"
+        ],
+        "app_dirs": [
+          "api",
+          "converter",
+          "extension",
+          "mcp",
+          "tests",
+          "web"
+        ],
+        "app_file_count": 407
+      }
+    },
+    {
+      "name": "firecrawl/open-scouts",
+      "local_dir": "firecrawl__open-scouts",
+      "url": "https://github.com/firecrawl/open-scouts",
+      "clone_url": "https://github.com/firecrawl/open-scouts.git",
+      "commit_sha": "992224cd92ace72e68fd00f0512e5a87f2a6acce",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 1372,
+      "language": "TypeScript",
+      "description": "\ud83d\udd25 AI-powered web monitoring platform. Create automated scouts that search the web and send email alerts when they find what you're looking for. ",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/00000000000000_schema.sql"
+        ],
+        "total_sql_files": 9,
+        "create_policy_count": 17,
+        "enable_rls_count": 6,
+        "supabase_dirs": [
+          "lib/supabase",
+          "supabase"
+        ],
+        "app_dirs": [
+          "app",
+          "components",
+          "contexts",
+          "hooks",
+          "lib",
+          "marketing-global",
+          "scripts",
+          "supabase"
+        ],
+        "app_file_count": 547
+      }
+    },
+    {
+      "name": "ShenSeanChen/launch-mvp-stripe-nextjs-supabase",
+      "local_dir": "ShenSeanChen__launch-mvp-stripe-nextjs-supabase",
+      "url": "https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase",
+      "clone_url": "https://github.com/ShenSeanChen/launch-mvp-stripe-nextjs-supabase.git",
+      "commit_sha": "513a8f0ca6e405725dcf98eab1fc5cd6468b5f10",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 1107,
+      "language": "TypeScript",
+      "description": "Welcome to Sean's Open Source MVP Boilerplate Template for Production-Ready NextJS+Stripe+Supabase App.",
+      "entry_paths": {
+        "sql_files": [
+          "initial_supabase_table_schema.sql",
+          "supabase/scripts/setup/02-create-user-email-log-table.sql"
+        ],
+        "total_sql_files": 6,
+        "create_policy_count": 17,
+        "enable_rls_count": 6,
+        "supabase_dirs": [
+          "supabase"
+        ],
+        "app_dirs": [
+          "app",
+          "components",
+          "config",
+          "contexts",
+          "emails",
+          "hooks",
+          "services",
+          "supabase"
+        ],
+        "app_file_count": 62
+      }
+    },
+    {
+      "name": "cognitrack-app/cognitrack",
+      "local_dir": "cognitrack-app__cognitrack",
+      "url": "https://github.com/cognitrack-app/cognitrack",
+      "clone_url": "https://github.com/cognitrack-app/cognitrack.git",
+      "commit_sha": "807cf44cd8eac6586e0db0facde02638a76c1ba6",
+      "default_branch": "main",
+      "stack": "firebase",
+      "stars": 0,
+      "language": "TypeScript",
+      "description": "Firebase functions, shared types, Firestore rules",
+      "entry_paths": {
+        "rules_files": [
+          "firestore.rules"
+        ],
+        "rules_line_counts": {
+          "firestore.rules": 146
+        },
+        "functions_dirs": [
+          "functions"
+        ],
+        "client_dirs": [
+          "apps",
+          "functions",
+          "packages"
+        ],
+        "firebase_json": [
+          "firebase.json"
+        ],
+        "client_file_count": 67
+      }
+    },
+    {
+      "name": "devtodollars/mvp-boilerplate",
+      "local_dir": "devtodollars__mvp-boilerplate",
+      "url": "https://github.com/devtodollars/mvp-boilerplate",
+      "clone_url": "https://github.com/devtodollars/mvp-boilerplate.git",
+      "commit_sha": "7b450887df87ede31ae4b1282df8a13456f45243",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 995,
+      "language": "TypeScript",
+      "description": "A mobile and/or web boilerplate that covers all your MVP needs",
+      "entry_paths": {
+        "sql_files": [
+          "monero/supabase/migrations/20260207145825_monero-payment-migrations.sql",
+          "supabase/migrations/20240717231009_init.sql",
+          "monero/patches/nextjs/schema.sql",
+          "nextjs/schema.sql"
+        ],
+        "total_sql_files": 7,
+        "create_policy_count": 20,
+        "enable_rls_count": 20,
+        "supabase_dirs": [
+          "docs/supabase",
+          "monero/patches/nextjs/utils/supabase",
+          "monero/patches/supabase",
+          "monero/supabase",
+          "nextjs/utils/supabase",
+          "supabase"
+        ],
+        "app_dirs": [
+          "monero",
+          "nextjs",
+          "supabase"
+        ],
+        "app_file_count": 100
+      }
+    },
+    {
+      "name": "supabase/auth-helpers",
+      "local_dir": "supabase__auth-helpers",
+      "url": "https://github.com/supabase/auth-helpers",
+      "clone_url": "https://github.com/supabase/auth-helpers.git",
+      "commit_sha": "31cc178885895e3d8528fe44b623e6dc42ecce26",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 894,
+      "language": "TypeScript",
+      "description": "now deprecated.",
+      "entry_paths": {
+        "sql_files": [
+          "examples/remix/schema.sql"
+        ],
+        "total_sql_files": 1,
+        "create_policy_count": 2,
+        "enable_rls_count": 1,
+        "supabase_dirs": [],
+        "app_dirs": [
+          "examples",
+          "packages"
+        ],
+        "app_file_count": 101
+      }
+    },
+    {
+      "name": "nolly-studio/cult-directory-template",
+      "local_dir": "nolly-studio__cult-directory-template",
+      "url": "https://github.com/nolly-studio/cult-directory-template",
+      "clone_url": "https://github.com/nolly-studio/cult-directory-template.git",
+      "commit_sha": "07395ae162a50bbc1668109ce6be684c1c808c37",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 681,
+      "language": "TypeScript",
+      "description": "A full stack Next.js, Shadcn, and Supabase directory template. Build your startup directory effortlessly with features like user authentication, product filters, and customizable themes. Advanced admin perks and AI magic.",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/20231227195622_init_user.sql",
+          "supabase/migrations/20240520031444_products.sql",
+          "supabase/migrations/20240606173018_buckets.sql"
+        ],
+        "total_sql_files": 7,
+        "create_policy_count": 12,
+        "enable_rls_count": 5,
+        "supabase_dirs": [
+          "db/supabase",
+          "supabase"
+        ],
+        "app_dirs": [
+          "app",
+          "components",
+          "db",
+          "hooks",
+          "lib"
+        ],
+        "app_file_count": 70
+      }
+    },
+    {
+      "name": "chroxify/feedbase",
+      "local_dir": "chroxify__feedbase",
+      "url": "https://github.com/chroxify/feedbase",
+      "clone_url": "https://github.com/chroxify/feedbase.git",
+      "commit_sha": "18dca32a923e12b3af54f1f761c063c7925dfeef",
+      "default_branch": "main",
+      "stack": "supabase",
+      "stars": 677,
+      "language": "TypeScript",
+      "description": "The open-source solution for collecting feedback & communicating updates.",
+      "entry_paths": {
+        "sql_files": [
+          "supabase/migrations/20231126133700_db_auth_schema.sql",
+          "supabase/migrations/20231126133809_storage_schema.sql",
+          "supabase/migrations/20231130182016_api_key_system.sql",
+          "supabase/migrations/20240113153829_custom_theming.sql",
+          "supabase/migrations/20240118215535_notification_system.sql",
+          "supabase/migrations/20240130194400_changelog_subscribers.sql"
+        ],
+        "total_sql_files": 6,
+        "create_policy_count": 60,
+        "enable_rls_count": 14,
+        "supabase_dirs": [
+          "supabase"
+        ],
+        "app_dirs": [
+          "apps",
+          "packages"
+        ],
+        "app_file_count": 214
+      }
+    }
+  ]
+}

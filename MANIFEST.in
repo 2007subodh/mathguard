@@ -1,0 +1,18 @@
+include README.md
+include LICENSE
+include pyproject.toml
+include .env.example
+include action.yml
+recursive-include mathguard/examples *
+include mathguard/.mathguard_cache/firestore_replay/package.json
+include mathguard/.mathguard_cache/firestore_replay/runner.mjs
+
+global-exclude *.py[cod] __pycache__ *.sarif *.log .env .env.local .env.production .env.development
+exclude .env
+exclude mathguard/.env
+prune .benchmark_repos
+prune .pytest_cache
+prune dist
+prune build
+prune mathguard/.mathguard_cache/firestore_replay/node_modules
+prune mathguard/tests

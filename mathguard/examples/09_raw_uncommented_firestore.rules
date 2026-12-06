@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/profile {
+      allow read: if resource.data.is_public == true || request.auth.uid == userId;
+      allow update: if request.auth != null || request.resource.data.bio != '';
+    }
+
+    match /wallets/{userId} {
+      allow read: if request.auth.uid == userId;
+      allow update: if request.auth.uid == userId && request.resource.data.balance < 1000;
+    }
+
+    match /members/{memberId} {
+      allow create, update: if request.auth != null && request.resource.data.role == 'admin';
+    }
+  }
+}

@@ -1,0 +1,82 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mathguard"
+version = "0.1.0"
+description = "SMT-powered formal verification, exploit replay, app-flow compatibility, and full-stack security gate for PostgreSQL RLS and Firestore security rules."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "MathGuard Contributors" },
+]
+keywords = [
+    "security",
+    "formal-verification",
+    "z3",
+    "smt",
+    "firestore",
+    "firebase",
+    "postgresql",
+    "rls",
+    "supabase",
+    "sarif",
+    "mcp",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = [
+    "z3-solver>=4.12.0",
+    "sqlglot>=25.0.0",
+    "pyyaml>=6.0",
+    "rich>=13.0.0",
+    "google-genai>=1.0.0",
+    "tree-sitter>=0.23.0",
+    "tree-sitter-language-pack>=0.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "build>=1.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/2007subodh/mathguard"
+Repository = "https://github.com/2007subodh/mathguard"
+Issues = "https://github.com/2007subodh/mathguard/issues"
+
+[project.scripts]
+mathguard = "mathguard.main:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["mathguard*"]
+exclude = ["mathguard.tests*", "mathguard.*.node_modules*"]
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.package-data]
+mathguard = [
+    "examples/**/*",
+    ".mathguard_cache/firestore_replay/package.json",
+    ".mathguard_cache/firestore_replay/runner.mjs",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["mathguard/tests"]
+pythonpath = ["."]

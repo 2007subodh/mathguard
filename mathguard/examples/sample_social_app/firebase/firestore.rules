@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Social Flashes (Intentional Public Read, Author-Locked Write)
+    match /flashes/{flashId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == request.resource.data.authorId;
+    }
+
+    // 2. Buggy Stories (Public Read, but Critical Unlocked Write Vulnerability!)
+    match /stories_buggy/{storyId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // 3. User Profiles (Public Read, but Stores Sensitive Email and Wallet Balance!)
+    match /users/{userId} {
+      allow read: if true;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}

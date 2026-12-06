@@ -1,0 +1,29 @@
+# Secrets & environment variables
+.env
+.env.*
+!.env.example
+
+# Build & packaging artifacts
+dist/
+build/
+*.egg-info/
+
+# Node dependencies (including cached replay harnesses)
+node_modules/
+**/node_modules/
+.mathguard_cache/**/node_modules/
+.mathguard_cache/*/node_modules/
+
+# Generated scan reports & logs
+*.sarif
+*.log
+
+# Third-party benchmark repositories (cloned locally by benchmarks/fetch_repos.py)
+.benchmark_repos/
+
+# Python & test caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/

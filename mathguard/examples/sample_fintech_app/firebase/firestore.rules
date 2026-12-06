@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // NovaPay User Wallets
+    match /wallets/{userId} {
+      // Safe read: only wallet owner can read balance
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      // Flawed update: allows client updates as long as balance is below 50000,
+      // enabling users to inflate their own wallet balance from $10 to $49,999!
+      allow update: if request.auth != null && request.auth.uid == userId && request.resource.data.balance < 50000;
+    }
+  }
+}

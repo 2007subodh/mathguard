@@ -1,0 +1,67 @@
+name: MathGuard Security & Compatibility Gate
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  mathguard-gate:
+    name: Formal DB Rules, Compat & Backend Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Optional runtime dependencies for live Firebase Firestore Emulator exploit replay & app compat.
+      # Without Node/Java/Firebase CLI, `mathguard check` still runs Z3 verification and backend scans cleanly.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up Java (for Firestore Emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Cache Firebase CLI & MathGuard Replay Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/firebase/emulators
+            ~/.cache/mathguard/firestore_replay/node_modules
+          key: ${{ runner.os }}-firebase-mathguard-v1
+
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools
+
+      - name: Run MathGuard Pre-Deploy Gate
+        id: mathguard
+        uses: 2007subodh/mathguard@v0.1.0
+        with:
+          target: "."
+          command: "check"
+          replay: "true"
+          compat: "auto"
+          backend: "auto"
+          changed-only: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+          base-ref: ${{ github.base_ref }}
+          sarif-file: "mathguard.sarif"
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always() && hashFiles('mathguard.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.mathguard.outputs.sarif-file }}
+          category: "mathguard"

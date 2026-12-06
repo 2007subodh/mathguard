@@ -1,0 +1,66 @@
+version: '1.0'
+description: MathGuard Formal Verification Rule Lockfile
+rules:
+- file: db\schema_and_rls.sql
+  target: invoices
+  operation: RLS Policy (USING)
+  invariant: current_setting('app.current_org_id') <> ''
+  source: 'AUTO-LAW: auth_gate'
+  description: 'Law 1 (Authentication Gate): Requires active non-empty current_setting(''app.current_org_id'')
+    context.'
+  plain_english: ''
+  evidence: ''
+  enabled: true
+- file: db\schema_and_rls.sql
+  target: invoices
+  operation: RLS Policy (USING)
+  invariant: org_id = current_setting('app.current_org_id')
+  source: 'AUTO-LAW: tenant_isolation'
+  description: 'Law 2 (Cross-Tenant Isolation): Enforces that org_id strictly matches
+    the tenant context current_setting(''app.current_org_id''). Prevents tenant data
+    leaks across draft, shared, or misconfigured row filters.'
+  plain_english: ''
+  evidence: ''
+  enabled: true
+- file: firebase\firestore.rules
+  target: /wallets/{userId}
+  operation: read
+  invariant: request.auth != null
+  source: 'AUTO-LAW: auth_gate'
+  description: 'Law 1 (Authentication Gate): Requires active authentication context.
+    Guarantees that unauthenticated external callers cannot slip through via loose
+    conditions or operator precedence bugs.'
+  plain_english: ''
+  evidence: ''
+  enabled: true
+- file: firebase\firestore.rules
+  target: /wallets/{userId}
+  operation: read
+  invariant: request.auth.uid == userId
+  source: 'AUTO-LAW: tenant_isolation'
+  description: 'Law 2 (Cross-User Isolation): Binds resource access strictly to the
+    authenticated caller matching {userId}. Prevents tenant data leaks and unauthorized
+    cross-account reads/writes.'
+  plain_english: ''
+  evidence: ''
+  enabled: true
+- file: firebase\firestore.rules
+  target: /wallets/{userId}
+  operation: update
+  invariant: request.resource.data.balance >= 0
+  source: 'AUTO-LAW: balance_integrity (non_negative)'
+  description: 'Law 3 (Balance Integrity - Non-Negative): Ensures incoming balance
+    is greater than or equal to 0, preventing debt underflow.'
+  plain_english: ''
+  evidence: ''
+  enabled: true
+- file: firebase\firestore.rules
+  target: /wallets/{userId}
+  operation: update
+  invariant: request.resource.data.balance <= resource.data.balance
+  source: 'AUTO-LAW: balance_integrity (no_arbitrary_credit)'
+  description: 'Law 3 (Balance Integrity - No Self-Enrichment): Prevents client updates
+    from unilaterally minting balance beyond existing balance.'
+  plain_english: ''
+  evidence: ''
+  enabled: true

@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      // INVARIANT [read]: request.auth != null
+      // Buggy AI-generated rule: Operator precedence causes '|| resource.data.isPublic == true' to bypass auth!
+      allow read: if request.auth != null && request.auth.uid == userId || resource.data.isPublic == true;
+    }
+  }
+}

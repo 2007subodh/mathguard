@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /wallets/{userId} {
+      // INVARIANT [update]: request.resource.data.balance <= resource.data.balance
+      // Buggy wallet update: Missing balance decrement check lets a user inflate their balance arbitrarily!
+      allow update: if request.auth != null && request.auth.uid == userId && request.resource.data.balance >= 0;
+    }
+  }
+}

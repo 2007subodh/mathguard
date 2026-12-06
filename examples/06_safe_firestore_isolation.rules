@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      // INVARIANT [read]: request.auth != null
+      // Formally verified rule: Explicit parentheses ensure caller is authenticated before evaluating profile conditions.
+      allow read: if request.auth != null && (request.auth.uid == userId || resource.data.isPublic == true);
+    }
+  }
+}

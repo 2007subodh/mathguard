@@ -1,0 +1,11 @@
+{
+  "name": "mathguard-firestore-replay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MathGuard ephemeral Firestore Security Rules exploit replay harness",
+  "dependencies": {
+    "@firebase/rules-unit-testing": "^4.0.0",
+    "firebase": "^11.0.0"
+  }
+}

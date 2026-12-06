@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /wallets/{userId} {
+      // INVARIANT [update]: request.resource.data.balance <= resource.data.balance
+      // Formally verified rule: Requires non-negative new balance and ensures balance cannot increase on withdrawal.
+      allow update: if request.auth != null && request.auth.uid == userId && request.resource.data.balance >= 0 && request.resource.data.balance <= resource.data.balance;
+    }
+  }
+}
