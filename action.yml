@@ -73,13 +73,26 @@ runs:
       with:
         python-version: "3.11"
 
+    - name: Compute MathGuard cache keys
+      id: cache_keys
+      shell: bash
+      run: |
+        python - "${{ github.action_path }}" >> "$GITHUB_OUTPUT" <<'PY'
+        import hashlib, pathlib, sys
+        root = pathlib.Path(sys.argv[1])
+        def sha(p):
+            return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p.is_file() else "none"
+        print(f"pip-hash={sha(root / 'pyproject.toml')}")
+        print(f"replay-hash={sha(root / 'mathguard' / '.mathguard_cache' / 'firestore_replay' / 'package.json')}")
+        PY
+
     - name: Cache Python pip & Tree-sitter wheels
       uses: actions/cache@v4
       with:
         path: |
           ~/.cache/pip
           ~/.cache/mathguard/wheels
-        key: ${{ runner.os }}-mathguard-pip-${{ hashFiles(format('{0}/pyproject.toml', github.action_path)) }}
+        key: ${{ runner.os }}-mathguard-pip-${{ steps.cache_keys.outputs.pip-hash }}
         restore-keys: |
           ${{ runner.os }}-mathguard-pip-
 
@@ -90,7 +103,7 @@ runs:
         path: |
           ~/.cache/mathguard/firestore_replay/node_modules
           ~/.cache/firebase/emulators
-        key: ${{ runner.os }}-mathguard-replay-${{ hashFiles(format('{0}/mathguard/.mathguard_cache/firestore_replay/package.json', github.action_path)) }}
+        key: ${{ runner.os }}-mathguard-replay-${{ steps.cache_keys.outputs.replay-hash }}
         restore-keys: |
           ${{ runner.os }}-mathguard-replay-
 
