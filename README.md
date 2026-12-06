@@ -21,7 +21,7 @@
 ### 1. Install & Run Locally
 
 ```bash
-pip install mathguard
+pip install mathguard-gate
 
 # Full pre-deploy gate (Z3 rules + emulator replay + app compat + backend/cross-layer)
 mathguard check .

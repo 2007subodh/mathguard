@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mathguard"
+name = "mathguard-gate"
 version = "0.1.0"
 description = "SMT-powered formal verification, exploit replay, app-flow compatibility, and full-stack security gate for PostgreSQL RLS and Firestore security rules."
 readme = "README.md"
