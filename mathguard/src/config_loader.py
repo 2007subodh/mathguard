@@ -728,7 +728,14 @@ def discover_and_verify_repository(
     from .repo_scanner import scan_repository
     from .ai_invariants import generate_codebase_invariants
     from .verifier import verify_target, VerificationResult
-    from .schema_loader import parse_sql_file, extract_schemas, PolicyTarget
+    from .schema_loader import (
+        PolicyTarget,
+        collect_sql_helper_functions,
+        collect_sql_policy_tables,
+        collect_sql_repo_state,
+        extract_schemas,
+        parse_sql_file,
+    )
     from .firebase_loader import (
         build_firebase_targets,
         parse_firestore_rules_full,
@@ -772,6 +779,11 @@ def discover_and_verify_repository(
         "entity_classifications": getattr(bundle, "entity_classifications", {}),
         "sensitive_fields": getattr(bundle, "sensitive_fields_by_entity", {}),
     }
+
+    sql_context_files = [tf for tf in bundle.target_files if tf.lower().endswith(".sql")]
+    repo_policy_tables = collect_sql_policy_tables(sql_context_files) if sql_context_files else set()
+    repo_helper_functions = collect_sql_helper_functions(sql_context_files) if sql_context_files else {}
+    repo_sql_state = collect_sql_repo_state(sql_context_files) if sql_context_files else None
 
     for tf in bundle.target_files:
         rel_path = os.path.relpath(tf, bundle.repo_dir)
@@ -823,7 +835,15 @@ def discover_and_verify_repository(
             # SQL File
             try:
                 schemas = extract_schemas(content)
-                sql_targets = parse_sql_file(tf, auto_laws=True, use_ai=False, lockfile_path=None)
+                sql_targets = parse_sql_file(
+                    tf,
+                    auto_laws=True,
+                    use_ai=False,
+                    lockfile_path=None,
+                    repo_policy_tables=repo_policy_tables,
+                    extra_helper_functions=repo_helper_functions,
+                    repo_sql_state=repo_sql_state,
+                )
                 known_tables = {t.lower() for t in schemas.keys()} | {st.table_name.lower() for st in sql_targets}
                 matched_ai = [
                     inv for inv in ai_invariants

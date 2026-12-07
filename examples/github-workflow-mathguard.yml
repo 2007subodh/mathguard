@@ -48,7 +48,7 @@ jobs:
 
       - name: Run MathGuard Pre-Deploy Gate
         id: mathguard
-        uses: 2007subodh/mathguard@v0.1.0
+        uses: 2007subodh/mathguard@v0.1.1
         with:
           target: "."
           command: "check"

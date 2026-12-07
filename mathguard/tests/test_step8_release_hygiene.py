@@ -16,7 +16,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 
 def test_version_flag_matches_pyproject() -> None:
     pyproject_text = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "0.1.0"' in pyproject_text
+    assert 'version = "0.1.1"' in pyproject_text
     assert 'license = { text = "MIT" }' in pyproject_text
 
     proc = subprocess.run(
@@ -27,7 +27,7 @@ def test_version_flag_matches_pyproject() -> None:
         timeout=20,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "0.1.0" in proc.stdout
+    assert "0.1.1" in proc.stdout
 
 
 def test_gitignore_env_example_and_benchmark_anonymization() -> None:

@@ -85,6 +85,11 @@ if __package__:
     )
     from .src.app_profiler import profile_application, AppProfile
     from .src.fix_advisor import render_fix_panel
+    from .src.schema_loader import (
+        collect_sql_helper_functions,
+        collect_sql_policy_tables,
+        collect_sql_repo_state,
+    )
     from .src.repo_scanner import (
         IGNORED_DIRS,
         classify_entity_access_type,
@@ -97,7 +102,7 @@ else:
     try:
         from __init__ import __version__
     except ImportError:
-        __version__ = "0.1.0"
+        __version__ = "0.1.1"
     from src.verifier import VerificationResult, verify_file
     from src.config_loader import (
         init_lockfile,
@@ -118,6 +123,11 @@ else:
     )
     from src.app_profiler import profile_application, AppProfile
     from src.fix_advisor import render_fix_panel
+    from src.schema_loader import (
+        collect_sql_helper_functions,
+        collect_sql_policy_tables,
+        collect_sql_repo_state,
+    )
     from src.repo_scanner import (
         IGNORED_DIRS,
         classify_entity_access_type,
@@ -713,16 +723,28 @@ def run_verification(
 
             effective_lockfile = actual_lockfile if os.path.exists(actual_lockfile) else None
             repo_ctx = _build_repo_context(target_entities, query_patterns, sensitive_fields)
+            sql_context_files = [p for p in files_to_verify if p.lower().endswith(".sql")]
+            repo_policy_tables = collect_sql_policy_tables(sql_context_files) if sql_context_files else set()
+            repo_helper_functions = collect_sql_helper_functions(sql_context_files) if sql_context_files else {}
+            repo_sql_state = collect_sql_repo_state(sql_context_files) if sql_context_files else None
             all_raw_results: List[VerificationResult] = []
             for f in files_to_verify:
-                results = verify_file(
-                    f,
-                    auto_laws=auto_laws,
-                    use_ai=use_ai,
-                    lockfile_path=effective_lockfile,
-                    repo_context=repo_ctx,
-                    replay=False,
-                )
+                try:
+                    results = verify_file(
+                        f,
+                        auto_laws=auto_laws,
+                        use_ai=use_ai,
+                        lockfile_path=effective_lockfile,
+                        repo_context=repo_ctx,
+                        replay=False,
+                        repo_policy_tables=repo_policy_tables,
+                        repo_helper_functions=repo_helper_functions,
+                        repo_sql_state=repo_sql_state,
+                    )
+                except ValueError as exc:
+                    if len(files_to_verify) > 1 and f.lower().endswith(".sql") and "Missing required '-- INVARIANT:" in str(exc):
+                        continue
+                    raise
                 all_raw_results.extend(results)
 
             compat_flows = _run_hybrid_replay_and_compat(
@@ -861,15 +883,27 @@ def run_review(
 
             effective_lockfile = actual_lockfile if os.path.exists(actual_lockfile) else None
             repo_ctx = _build_repo_context(target_entities, query_patterns, sensitive_fields)
+            sql_context_files = [p for p in files_to_verify if p.lower().endswith(".sql")]
+            repo_policy_tables = collect_sql_policy_tables(sql_context_files) if sql_context_files else set()
+            repo_helper_functions = collect_sql_helper_functions(sql_context_files) if sql_context_files else {}
+            repo_sql_state = collect_sql_repo_state(sql_context_files) if sql_context_files else None
             all_raw_results: List[VerificationResult] = []
             for f in files_to_verify:
-                results = verify_file(
-                    f,
-                    auto_laws=True,
-                    lockfile_path=effective_lockfile,
-                    repo_context=repo_ctx,
-                    replay=False,
-                )
+                try:
+                    results = verify_file(
+                        f,
+                        auto_laws=True,
+                        lockfile_path=effective_lockfile,
+                        repo_context=repo_ctx,
+                        replay=False,
+                        repo_policy_tables=repo_policy_tables,
+                        repo_helper_functions=repo_helper_functions,
+                        repo_sql_state=repo_sql_state,
+                    )
+                except ValueError as exc:
+                    if len(files_to_verify) > 1 and f.lower().endswith(".sql") and "Missing required '-- INVARIANT:" in str(exc):
+                        continue
+                    raise
                 all_raw_results.extend(results)
 
             compat_flows = _run_hybrid_replay_and_compat(

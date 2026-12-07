@@ -288,6 +288,15 @@ def classify_result(
     # Tier 1: CRITICAL Hard Blocks (NEVER suppressible via mathguard-allow)
     # -----------------------------------------------------------------------
 
+    # 0. SECURITY DEFINER function vulnerabilities (never suppressible)
+    if result.policy_name == "security_definer_vulnerability" or result.clause == "SECURITY_DEFINER":
+        _reject_inline("Inline mathguard-allow cannot suppress SECURITY DEFINER function vulnerabilities.")
+        return (
+            SEVERITY_CRITICAL,
+            result.classification_reason or result.description or f"Insecure SECURITY DEFINER function '{entity}'.",
+            None,
+        )
+
     # 1. Any cross-user WRITE, CREATE, UPDATE, or DELETE violation
     if is_write:
         _reject_inline("Inline mathguard-allow cannot suppress unauthenticated or cross-user write/create/update/delete vulnerabilities.")

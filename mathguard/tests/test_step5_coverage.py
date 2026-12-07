@@ -23,11 +23,11 @@ def test_part_a_quoted_trigger_and_default_deny_rls(tmp_path: Path) -> None:
     mig_dir = tmp_path / "supabase" / "migrations"
     mig_dir.mkdir(parents=True)
 
-    # 1. pg_dump quoted trigger + standalone zero-policy RLS table `audit_logs` + table `notes` whose policy is in 002
+    # 1. pg_dump quoted trigger (pinned search_path) + standalone zero-policy RLS table `audit_logs` + table `notes` whose policy is in 002
     (mig_dir / "001_schema.sql").write_text(
         """
         CREATE OR REPLACE FUNCTION "public"."handle_new_user"() RETURNS "trigger"
-        LANGUAGE "plpgsql" SECURITY DEFINER
+        LANGUAGE "plpgsql" SECURITY DEFINER SET search_path = public
         AS $$
         BEGIN
             RETURN NEW;

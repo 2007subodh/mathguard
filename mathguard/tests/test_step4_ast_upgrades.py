@@ -66,23 +66,33 @@ def test_sql_ast_quoted_policies_check_binding_real_literals_and_subqueries(tmp_
 
 
 def test_sql_ast_contextual_security_definer(tmp_path: Path) -> None:
-    """P0.1: Trigger and hardened SECURITY DEFINER functions are safe; exposed callable ones fail."""
+    """P0.1: Hardened trigger and internal SECURITY DEFINER functions are safe; unpinned triggers and exposed RPCs fail."""
     sql_file = tmp_path / "security_definer.sql"
     sql_file.write_text(
         """
         CREATE TABLE public.profiles (id uuid PRIMARY KEY);
 
-        -- 1. Trigger function (not directly RPC-callable)
+        -- 1a. Trigger function with pinned search_path (not directly RPC-callable -> safe without auth.uid/REVOKE)
         CREATE OR REPLACE FUNCTION public.handle_new_user()
         RETURNS trigger
         LANGUAGE plpgsql
         SECURITY DEFINER
+        SET search_path = public, pg_temp
         AS $$
         BEGIN
             INSERT INTO public.profiles (id) VALUES (NEW.id);
             RETURN NEW;
         END;
         $$;
+
+        -- 1b. Trigger function WITHOUT SET search_path (search_path hijacking risk -> must fail)
+        CREATE OR REPLACE FUNCTION public.unpinned_trigger()
+        RETURNS trigger AS $$
+        BEGIN
+            INSERT INTO public.profiles (id) VALUES (NEW.id);
+            RETURN NEW;
+        END;
+        $$ LANGUAGE plpgsql SECURITY DEFINER;
 
         -- 2. Hardened helper with search_path + REVOKE FROM PUBLIC
         CREATE OR REPLACE FUNCTION public.internal_sync()
@@ -117,6 +127,7 @@ def test_sql_ast_contextual_security_definer(tmp_path: Path) -> None:
     definer_bugs = [r for r in results if r.status == "BUG FOUND (SAT)" and "SECURITY DEFINER" in (r.target_type or r.policy_name or "")]
     bug_names = " ".join(f"{r.table_name} {r.policy_name}" for r in definer_bugs)
     assert "unsafe_admin_wipe" in bug_names
+    assert "unpinned_trigger" in bug_names
     assert "handle_new_user" not in bug_names
     assert "internal_sync" not in bug_names
 

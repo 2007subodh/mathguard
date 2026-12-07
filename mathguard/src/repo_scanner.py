@@ -33,6 +33,7 @@ IGNORED_DIRS = {
     ".dart_tool",
     ".gradle",
     "Pods",
+    "old_migrations",
 }
 
 CODE_EXTENSIONS = {

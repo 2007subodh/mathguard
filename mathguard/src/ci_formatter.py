@@ -22,7 +22,7 @@ from .policy_classifier import (
 
 
 SARIF_SCHEMA_URL = "https://json.schemastore.org/sarif-2.1.0.json"
-MATHGUARD_VERSION = "0.1.0"
+MATHGUARD_VERSION = "0.1.1"
 
 
 def normalize_sarif_uri(file_path: str, base_dir: Optional[str] = None) -> str:
@@ -337,7 +337,7 @@ def infer_result_line_no(result: Any, line_cache: Optional[Dict[str, Any]] = Non
     if (
         not is_rules_file
         and policy_name
-        and not policy_name.lower().startswith(("allow ", "allow_", "missing_", "view_", "func_", "firestore"))
+        and not policy_name.lower().startswith(("allow ", "allow_", "missing_", "view_", "func_", "security_", "firestore"))
     ):
         pat = re.compile(rf"\b{re.escape(policy_name)}\b", re.IGNORECASE)
         for idx, line in enumerate(lines, start=1):
@@ -351,7 +351,7 @@ def infer_result_line_no(result: Any, line_cache: Optional[Dict[str, Any]] = Non
     # 3. SQL fallback: CREATE TABLE <table_name> or CREATE POLICY ... ON <table_name>
     if table_name:
         tbl_short = table_name.split(".")[-1]
-        tbl_pat = re.compile(rf"\b(?:ON|TABLE|VIEW|FUNCTION)\s+(?:\w+\.)?{re.escape(tbl_short)}\b", re.IGNORECASE)
+        tbl_pat = re.compile(rf'\b(?:ON|TABLE|VIEW|FUNCTION)\s+(?:"?\w+"?\.)?"?{re.escape(tbl_short)}"?\b', re.IGNORECASE)
         for idx, line in enumerate(lines, start=1):
             if tbl_pat.search(line):
                 return idx

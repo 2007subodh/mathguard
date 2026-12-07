@@ -158,6 +158,25 @@ def normalize_sql_identifier(raw: str) -> str:
 _SCHEMA_CACHE: Dict[bytes, Dict[str, Dict[str, str]]] = {}
 
 
+_PARSE_CACHE: Dict[bytes, List[Optional[exp.Expression]]] = {}
+
+
+def _parse_postgres_statements(content: str) -> List[Optional[exp.Expression]]:
+    """Parses PostgreSQL statements via sqlglot once per unique SQL content (cached)."""
+    digest = hashlib.blake2b(content.encode("utf-8", errors="replace"), digest_size=16).digest()
+    cached = _PARSE_CACHE.get(digest)
+    if cached is not None:
+        return cached
+    try:
+        stmts = sqlglot.parse(content, read="postgres", error_level=sqlglot.ErrorLevel.IGNORE)
+    except Exception:
+        stmts = []
+    if len(_PARSE_CACHE) >= 512:
+        _PARSE_CACHE.clear()
+    _PARSE_CACHE[digest] = stmts
+    return stmts
+
+
 def extract_schemas(content: str) -> Dict[str, Dict[str, str]]:
     """Parses ALL CREATE TABLE statements to extract column names and sorts."""
     upper = content.upper()
@@ -169,15 +188,13 @@ def extract_schemas(content: str) -> Dict[str, Dict[str, str]]:
         return {tbl: dict(cols) for tbl, cols in cached.items()}
 
     schemas: Dict[str, Dict[str, str]] = {}
-    try:
-        statements = sqlglot.parse(
-            content, read="postgres", error_level=sqlglot.ErrorLevel.IGNORE
-        )
-    except Exception:
-        statements = []
+    statements = _parse_postgres_statements(content)
 
     for stmt in statements:
         if isinstance(stmt, exp.Create) and isinstance(stmt.this, exp.Schema):
+            props = stmt.args.get("properties")
+            if props and any(isinstance(p, exp.TemporaryProperty) for p in (props.expressions or [])):
+                continue
             raw_table_name = stmt.this.this.name if hasattr(stmt.this.this, "name") else str(stmt.this.this)
             table_name = normalize_sql_identifier(raw_table_name)
             table_cols: Dict[str, str] = {}
@@ -190,7 +207,7 @@ def extract_schemas(content: str) -> Dict[str, Dict[str, str]]:
 
     # Fallback regex extraction for robust coverage across non-standard SQL variants
     create_table_regex = re.finditer(
-        r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_\".]+)\s*\(([\s\S]+?)\);",
+        r"CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z0-9_\".]+)\s*\(([\s\S]+?)\);",
         content,
         re.IGNORECASE,
     )
@@ -328,6 +345,9 @@ def _unwrap_sql_func_body(raw_body: str) -> str:
 
 def extract_sql_helper_functions(content: str) -> Dict[str, Any]:
     """Extracts SQL boolean helper functions (PL/pgSQL RETURN or LANGUAGE sql SELECT) with parameters."""
+    upper = content.upper()
+    if "FUNCTION" not in upper or "BOOL" not in upper:
+        return {}
     functions: Dict[str, Any] = {}
     for stmt_tokens in _tokenize_sql_statements(content):
         if len(stmt_tokens) < 4:
@@ -473,10 +493,18 @@ def inline_sql_functions(sql_expr: str, functions: Dict[str, Any], _depth: int =
 
 
 def detect_non_rls_sql(content: str) -> bool:
-    """Checks whether a SQL file uses non-Postgres dialect (e.g., MySQL)."""
-    mysql_indicators = ["AUTO_INCREMENT", "ENGINE=INNODB", "ENGINE=MYISAM", "ENGINE = INNODB"]
-    content_upper = content.upper()
-    return any(ind in content_upper for ind in mysql_indicators)
+    """Checks whether a SQL file uses a non-Postgres dialect without RLS (MySQL, SQLite, BigQuery)."""
+    cleaned = re.sub(r"/\*[\s\S]*?\*/", "", content)
+    cleaned = re.sub(r"--.*$", "", cleaned, flags=re.MULTILINE)
+    return bool(
+        re.search(
+            r"\b(?:AUTO_INCREMENT|AUTOINCREMENT|CREATE\s+VIRTUAL\s+TABLE|WITHOUT\s+ROWID|INT64|FLOAT64)\b"
+            r"|\bENGINE\s*=\s*(?:INNODB|MYISAM)\b"
+            r"|^\s*PRAGMA\s+",
+            cleaned,
+            re.IGNORECASE | re.MULTILINE,
+        )
+    )
 
 
 @dataclass
@@ -589,12 +617,9 @@ def extract_check_constraints_ast(
 ) -> List[Tuple[str, Dict[str, str], str, exp.Expression, str]]:
     """Extracts CHECK constraints bound strictly to their owning CREATE/ALTER TABLE AST node."""
     constraints: List[Tuple[str, Dict[str, str], str, exp.Expression, str]] = []
-    try:
-        statements = sqlglot.parse(
-            content, read="postgres", error_level=sqlglot.ErrorLevel.IGNORE
-        )
-    except Exception:
+    if not re.search(r"(?<!WITH\s)\bCHECK\s*\(", content, re.IGNORECASE):
         return constraints
+    statements = _parse_postgres_statements(content)
 
     for stmt in statements:
         if isinstance(stmt, exp.Create) and isinstance(stmt.this, exp.Schema):
@@ -633,6 +658,374 @@ def extract_check_constraints_ast(
                         elif isinstance(sub, (exp.Check, exp.CheckColumnConstraint)) and sub.this is not None:
                             constraints.append((tbl, tbl_schema, "check_constraint", sub.this, sub.this.sql(dialect="postgres")))
     return constraints
+
+
+_PG_TYPE_ALIASES = {
+    "int": "integer",
+    "int4": "integer",
+    "int8": "bigint",
+    "int2": "smallint",
+    "bool": "boolean",
+    "timestamptz": "timestamp with time zone",
+    "varchar": "character varying",
+}
+
+
+def _normalize_pg_param_type(seg: str) -> str:
+    """Extracts and normalizes the PostgreSQL type from a function parameter or signature segment."""
+    clean = re.sub(r"\b(?:DEFAULT\b[\s\S]*)$", "", seg, flags=re.IGNORECASE).strip()
+    clean = re.sub(r"\s*=[\s\S]*$", "", clean).strip()
+    clean = re.sub(r"^\s*(?:IN|OUT|INOUT|VARIADIC)\s+", "", clean, flags=re.IGNORECASE).strip()
+    if not clean:
+        return ""
+    tokens = [t.strip('",').lower() for t in clean.split() if t.strip('",')]
+    if not tokens:
+        return ""
+    # Handle multi-word trailing types like `timestamp with time zone`, `double precision`, `character varying`
+    joined = " ".join(tokens)
+    for multi in (
+        "timestamp with time zone",
+        "timestamp without time zone",
+        "time with time zone",
+        "time without time zone",
+        "double precision",
+        "character varying",
+    ):
+        if joined.endswith(multi):
+            return multi
+    # If >= 2 tokens and first token is parameter name (e.g. `product_id uuid`), drop parameter name
+    last = tokens[-1]
+    base = last.split("(")[0].rstrip("[]")
+    norm_base = _PG_TYPE_ALIASES.get(base, base)
+    if last.endswith("[]"):
+        norm_base += "[]"
+    return norm_base
+
+
+def _extract_pg_param_signature(content: str, stmt_tokens: List[Token], paren_idx: int) -> Optional[Tuple[str, ...]]:
+    """Parses `(arg_list)` at `paren_idx` into a normalized tuple of parameter types, or None if no parens."""
+    if paren_idx >= len(stmt_tokens) or stmt_tokens[paren_idx].token_type != TokenType.L_PAREN:
+        return None
+    raw_params, _ = _extract_balanced_parens_slice(content, stmt_tokens, paren_idx)
+    if raw_params is None:
+        return None
+    if not raw_params.strip():
+        return ()
+    return tuple(_normalize_pg_param_type(seg) for seg in _split_sql_top_level(raw_params))
+
+
+def _signatures_match(sig_a: Optional[Tuple[str, ...]], sig_b: Optional[Tuple[str, ...]]) -> bool:
+    if sig_a is None or sig_b is None:
+        return True
+    if len(sig_a) != len(sig_b):
+        return False
+    return all(a == b or not a or not b for a, b in zip(sig_a, sig_b))
+
+
+def _split_function_tokens(
+    content: str,
+    stmt_tokens: List[Token],
+    after_name: int,
+) -> Tuple[Optional[Tuple[str, ...]], str, str, str]:
+    """Extracts (param_sig, pre_body_text, attrs_text, body_text) for a CREATE FUNCTION statement."""
+    param_sig = _extract_pg_param_signature(content, stmt_tokens, after_name)
+    as_idx: Optional[int] = None
+    body = ""
+    for k in range(after_name, len(stmt_tokens)):
+        if (
+            stmt_tokens[k].text.upper() == "AS"
+            and k + 1 < len(stmt_tokens)
+            and stmt_tokens[k + 1].token_type in (TokenType.HEREDOC_STRING, TokenType.STRING)
+        ):
+            as_idx = k
+            body = stmt_tokens[k + 1].text
+            break
+    pre_slice = stmt_tokens[after_name : as_idx if as_idx is not None else len(stmt_tokens)]
+    pre_text = content[pre_slice[0].start : pre_slice[-1].end + 1] if pre_slice else ""
+    post_slice = stmt_tokens[as_idx + 2 :] if (as_idx is not None and as_idx + 2 < len(stmt_tokens)) else []
+    post_text = content[post_slice[0].start : post_slice[-1].end + 1] if post_slice else ""
+    attrs_text = f"{pre_text}\n{post_text}".strip()
+    return param_sig, pre_text, attrs_text, body
+
+
+def _parse_table_ddl_event(stmt_tokens: List[Token]) -> Optional[Tuple[str, List[str], bool]]:
+    """Identifies CREATE TABLE, DROP TABLE, and ALTER TABLE ENABLE/DISABLE RLS events in a statement."""
+    if len(stmt_tokens) < 3:
+        return None
+    upper_texts = [t.text.upper() for t in stmt_tokens]
+    head = upper_texts[0]
+
+    if head == "CREATE":
+        idx = 1
+        if idx < len(upper_texts) and upper_texts[idx] in ("TEMP", "TEMPORARY"):
+            return None
+        if idx < len(upper_texts) and upper_texts[idx] == "UNLOGGED":
+            idx += 1
+        if idx >= len(upper_texts) or upper_texts[idx] != "TABLE":
+            return None
+        idx += 1
+        if_not_exists = False
+        if idx + 2 < len(upper_texts) and upper_texts[idx : idx + 3] == ["IF", "NOT", "EXISTS"]:
+            if_not_exists = True
+            idx += 3
+        raw_tbl, _ = _read_qualified_name(stmt_tokens, idx)
+        tbl = normalize_sql_identifier(raw_tbl)
+        return ("CREATE_TABLE", [tbl], if_not_exists) if tbl else None
+
+    if head == "ALTER" and upper_texts[1] == "TABLE":
+        idx = 2
+        if idx + 1 < len(upper_texts) and upper_texts[idx : idx + 2] == ["IF", "EXISTS"]:
+            idx += 2
+        if idx < len(upper_texts) and upper_texts[idx] == "ONLY":
+            idx += 1
+        raw_tbl, after_tbl = _read_qualified_name(stmt_tokens, idx)
+        tbl = normalize_sql_identifier(raw_tbl)
+        if not tbl:
+            return None
+        rest = upper_texts[after_tbl:]
+        for j in range(len(rest) - 3):
+            if rest[j + 1 : j + 4] == ["ROW", "LEVEL", "SECURITY"]:
+                if rest[j] == "ENABLE":
+                    return ("ENABLE_RLS", [tbl], False)
+                if rest[j] == "DISABLE":
+                    return ("DISABLE_RLS", [tbl], False)
+        return None
+
+    if head == "DROP" and upper_texts[1] == "TABLE":
+        idx = 2
+        if idx + 1 < len(upper_texts) and upper_texts[idx : idx + 2] == ["IF", "EXISTS"]:
+            idx += 2
+        dropped: List[str] = []
+        while idx < len(stmt_tokens):
+            if upper_texts[idx] in ("CASCADE", "RESTRICT"):
+                break
+            if stmt_tokens[idx].token_type == TokenType.COMMA:
+                idx += 1
+                continue
+            raw_tbl, idx = _read_qualified_name(stmt_tokens, idx)
+            tbl = normalize_sql_identifier(raw_tbl)
+            if tbl:
+                dropped.append(tbl)
+            else:
+                break
+        return ("DROP_TABLE", dropped, False) if dropped else None
+
+    return None
+
+
+def collect_sql_repo_state_from_texts(file_entries: List[Tuple[str, str]]) -> Dict[str, Any]:
+    """Computes chronological table RLS state and function hardening/ACL state across ordered (path, sql) pairs."""
+    table_rls_state: Dict[str, bool] = {}
+    table_last_created_file: Dict[str, str] = {}
+    table_disabled_file: Dict[str, str] = {}
+    func_entries: Dict[str, List[Dict[str, Any]]] = {}
+    func_acl: Dict[str, List[Dict[str, Any]]] = {}
+    client_roles = {"PUBLIC", "ANON", "AUTHENTICATED"}
+
+    def _find_matching_funcs(fname: str, sig: Optional[Tuple[str, ...]]) -> List[Dict[str, Any]]:
+        cands = func_entries.get(fname, [])
+        if sig is None:
+            return cands
+        matched = [c for c in cands if _signatures_match(c["sig"], sig)]
+        if not matched and len(cands) == 1:
+            return cands
+        return matched
+
+    for abs_sf, txt in file_entries:
+        upper_txt = txt.upper()
+        has_pol_or_rls = ("ROW" in upper_txt and "SECURITY" in upper_txt) or ("POLICY" in upper_txt and "CREATE" in upper_txt)
+        if detect_non_rls_sql(txt) and not has_pol_or_rls:
+            continue
+
+        needs_table = ("ROW" in upper_txt and "SECURITY" in upper_txt) or (
+            "TABLE" in upper_txt and ("CREATE" in upper_txt or "DROP" in upper_txt)
+        )
+        needs_func = ("DEFINER" in upper_txt) or (bool(func_entries) and "FUNCTION" in upper_txt)
+        if not needs_table and not needs_func:
+            continue
+
+        stmts = _tokenize_sql_statements(txt)
+        seen_in_file: Set[str] = set()
+        for stmt_idx, stmt in enumerate(stmts):
+            if not stmt:
+                continue
+            tbl_ev = _parse_table_ddl_event(stmt)
+            if tbl_ev is not None:
+                ev_kind, tbls, if_not_exists = tbl_ev
+                if ev_kind == "CREATE_TABLE":
+                    for t in tbls:
+                        seen_in_file.add(t)
+                        if if_not_exists and t in table_rls_state:
+                            pass
+                        else:
+                            table_rls_state[t] = False
+                            table_last_created_file[t] = abs_sf
+                            table_disabled_file.pop(t, None)
+                elif ev_kind == "ENABLE_RLS":
+                    for t in tbls:
+                        table_rls_state[t] = True
+                        table_disabled_file.pop(t, None)
+                elif ev_kind == "DISABLE_RLS":
+                    for t in tbls:
+                        table_rls_state[t] = False
+                        table_disabled_file[t] = abs_sf
+                elif ev_kind == "DROP_TABLE":
+                    for t in tbls:
+                        table_rls_state.pop(t, None)
+                        table_last_created_file.pop(t, None)
+                        table_disabled_file.pop(t, None)
+                continue
+
+            head = stmt[0].text.upper()
+            upper_texts = [t.text.upper() for t in stmt]
+
+            if head == "CREATE":
+                f_idx = 1
+                if f_idx + 1 < len(upper_texts) and upper_texts[f_idx : f_idx + 2] == ["OR", "REPLACE"]:
+                    f_idx += 2
+                if f_idx >= len(stmt) or upper_texts[f_idx] != "FUNCTION":
+                    continue
+                raw_fn, after_name = _read_qualified_name(stmt, f_idx + 1)
+                fn_name = normalize_sql_identifier(raw_fn)
+                if not fn_name:
+                    continue
+                sig, pre_text, attrs_text, body = _split_function_tokens(txt, stmt, after_name)
+                is_sec_def = bool(re.search(r"\bSECURITY\s+DEFINER\b", attrs_text, re.IGNORECASE))
+                has_sp = bool(re.search(r"\bSET\s+search_path\s*(?:=|\bTO\b|\bFROM\s+CURRENT\b)", attrs_text + "\n" + body, re.IGNORECASE))
+                is_trig = bool(re.search(r'\bRETURNS\s+(?:[a-zA-Z0-9_"]+\.)?"?(?:event_)?trigger"?(?=\s|$|\b)', pre_text, re.IGNORECASE))
+                has_auth = bool(re.search(r"auth\.uid\s*\(|auth\.role\s*\(|auth\.jwt\s*\(|current_setting\s*\(", body, re.IGNORECASE))
+                has_dyn = bool(re.search(r"EXECUTE\s+.*?(?:\|\||\+)|format\s*\([^)]*?%s", body, re.IGNORECASE))
+
+                cands = func_entries.setdefault(fn_name, [])
+                existing = next((c for c in cands if _signatures_match(c["sig"], sig)), None)
+                if existing is not None:
+                    existing.update(
+                        {
+                            "defined_file": abs_sf,
+                            "stmt_idx": stmt_idx,
+                            "sig": sig,
+                            "is_sec_def": is_sec_def,
+                            "has_search_path": has_sp,
+                            "is_trigger": is_trig,
+                            "has_auth_check": has_auth,
+                            "has_dynamic_exec": has_dyn,
+                        }
+                    )
+                else:
+                    # Carry forward any prior ACL entry recorded before this function definition
+                    prior_acl = next((a for a in func_acl.get(fn_name, []) if _signatures_match(a["sig"], sig)), None)
+                    cands.append(
+                        {
+                            "defined_file": abs_sf,
+                            "stmt_idx": stmt_idx,
+                            "sig": sig,
+                            "is_sec_def": is_sec_def,
+                            "has_search_path": has_sp,
+                            "is_trigger": is_trig,
+                            "has_auth_check": has_auth,
+                            "has_dynamic_exec": has_dyn,
+                            "revoked_from_public": prior_acl["revoked_from_public"] if prior_acl else False,
+                            "granted_client_roles": set(prior_acl["granted_client_roles"]) if prior_acl else set(),
+                        }
+                    )
+
+            elif head == "ALTER" and len(stmt) >= 4 and upper_texts[1] == "FUNCTION":
+                raw_fn, after_name = _read_qualified_name(stmt, 2)
+                fn_name = normalize_sql_identifier(raw_fn)
+                if not fn_name:
+                    continue
+                sig = _extract_pg_param_signature(txt, stmt, after_name)
+                stmt_txt = txt[stmt[0].start : stmt[-1].end + 1]
+                set_sp = bool(re.search(r"\bSET\s+search_path\s*(?:=|\bTO\b|\bFROM\s+CURRENT\b)", stmt_txt, re.IGNORECASE))
+                reset_sp = bool(re.search(r"\bRESET\s+(?:search_path|ALL)\b", stmt_txt, re.IGNORECASE))
+                if set_sp or reset_sp:
+                    for entry in _find_matching_funcs(fn_name, sig):
+                        entry["has_search_path"] = set_sp and not reset_sp
+
+            elif head == "DROP" and len(stmt) >= 3 and upper_texts[1] == "FUNCTION":
+                idx = 2
+                if idx + 1 < len(upper_texts) and upper_texts[idx : idx + 2] == ["IF", "EXISTS"]:
+                    idx += 2
+                raw_fn, after_name = _read_qualified_name(stmt, idx)
+                fn_name = normalize_sql_identifier(raw_fn)
+                if not fn_name:
+                    continue
+                sig = _extract_pg_param_signature(txt, stmt, after_name)
+                cands = func_entries.get(fn_name, [])
+                if cands:
+                    if sig is None:
+                        func_entries[fn_name] = []
+                    else:
+                        func_entries[fn_name] = [c for c in cands if not _signatures_match(c["sig"], sig)]
+
+            elif head in ("REVOKE", "GRANT") and "FUNCTION" in upper_texts and len(stmt) >= 6:
+                fn_idx = upper_texts.index("FUNCTION")
+                if fn_idx + 1 >= len(stmt):
+                    continue
+                raw_fn, after_name = _read_qualified_name(stmt, fn_idx + 1)
+                fn_name = normalize_sql_identifier(raw_fn)
+                if not fn_name:
+                    continue
+                sig = _extract_pg_param_signature(txt, stmt, after_name)
+                prep = "FROM" if head == "REVOKE" else "TO"
+                if prep not in upper_texts[after_name:]:
+                    continue
+                prep_idx = upper_texts.index(prep, after_name)
+                role_tokens = {
+                    t.text.strip('",`').upper()
+                    for t in stmt[prep_idx + 1 :]
+                    if t.token_type != TokenType.COMMA
+                }
+                for entry in _find_matching_funcs(fn_name, sig):
+                    if head == "REVOKE":
+                        entry["granted_client_roles"] -= (role_tokens & client_roles)
+                        if "PUBLIC" in role_tokens or {"ANON", "AUTHENTICATED"}.issubset(role_tokens):
+                            entry["revoked_from_public"] = True
+                    else:
+                        if role_tokens & client_roles:
+                            entry["granted_client_roles"].update(role_tokens & client_roles)
+                acl_list = func_acl.setdefault(fn_name, [])
+                acl_entry = next((a for a in acl_list if _signatures_match(a["sig"], sig)), None)
+                if acl_entry is None:
+                    acl_entry = {"sig": sig, "revoked_from_public": False, "granted_client_roles": set()}
+                    acl_list.append(acl_entry)
+                if head == "REVOKE":
+                    acl_entry["granted_client_roles"] -= (role_tokens & client_roles)
+                    if "PUBLIC" in role_tokens or {"ANON", "AUTHENTICATED"}.issubset(role_tokens):
+                        acl_entry["revoked_from_public"] = True
+                else:
+                    if role_tokens & client_roles:
+                        acl_entry["granted_client_roles"].update(role_tokens & client_roles)
+
+        # Fallback for any table found by extract_schemas when token DDL scan missed it
+        if needs_table and "CREATE" in upper_txt and "TABLE" in upper_txt and not seen_in_file:
+            for tbl in extract_schemas(txt):
+                if tbl not in seen_in_file and tbl not in table_rls_state:
+                    table_rls_state[tbl] = False
+                    table_last_created_file[tbl] = abs_sf
+
+    return {
+        "table_rls_state": table_rls_state,
+        "table_last_created_file": table_last_created_file,
+        "table_disabled_file": table_disabled_file,
+        "func_entries": func_entries,
+    }
+
+
+def collect_sql_repo_state(sql_files: List[str]) -> Dict[str, Any]:
+    """Collects chronological table RLS and function hardening state across SQL files in filename order."""
+    ordered = sorted(
+        {os.path.abspath(sf) for sf in sql_files if sf and os.path.exists(sf)},
+        key=lambda p: os.path.normpath(p).replace("\\", "/").lower(),
+    )
+    entries: List[Tuple[str, str]] = []
+    for abs_sf in ordered:
+        try:
+            with open(abs_sf, "r", encoding="utf-8", errors="ignore") as f:
+                entries.append((abs_sf, f.read()))
+        except Exception:
+            continue
+    return collect_sql_repo_state_from_texts(entries)
 
 
 def _extract_function_acl(statements: List[List[Token]]) -> Tuple[Set[str], Set[str]]:
@@ -697,18 +1090,22 @@ def parse_sql_file(
     lockfile_path: Optional[str] = None,
     repo_policy_tables: Optional[Set[str]] = None,
     extra_helper_functions: Optional[Dict[str, Any]] = None,
+    repo_sql_state: Optional[Dict[str, Any]] = None,
 ) -> List[PolicyTarget]:
     """Parses a SQL file or string and extracts ALL PolicyTarget verification targets."""
     if is_content:
         content = file_path_or_content
         file_path = "<raw_sql>"
+        abs_file_path = "<raw_sql>"
     else:
         file_path = file_path_or_content
+        abs_file_path = os.path.abspath(file_path)
         with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
             content = f.read()
 
     schemas = extract_schemas(content)
     tables_in_file = set(schemas.keys())
+    has_repo_rls_context = repo_sql_state is not None
     helper_functions: Dict[str, Any] = dict(extra_helper_functions or {})
     helper_functions.update(extract_sql_helper_functions(content))
 
@@ -720,9 +1117,20 @@ def parse_sql_file(
     has_rls_keyword = bool(re.search(r"ENABLE\s+ROW\s+LEVEL\s+SECURITY", content, re.IGNORECASE))
     has_func_keyword = bool(re.search(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION", content, re.IGNORECASE))
     has_view_keyword = bool(re.search(r"CREATE\s+(?:OR\s+REPLACE\s+)?(?:RECURSIVE\s+)?VIEW", content, re.IGNORECASE))
+    has_table_keyword = bool(tables_in_file)
 
     # Check for empty / non-verifiable SQL file missing invariants
-    if not using_content and not with_check_content and not check_content and not has_policy_keyword and not has_rls_keyword and not explicit_invariants and not has_func_keyword and not has_view_keyword:
+    if (
+        not using_content
+        and not with_check_content
+        and not check_content
+        and not has_policy_keyword
+        and not has_rls_keyword
+        and not explicit_invariants
+        and not has_func_keyword
+        and not has_view_keyword
+        and not (has_repo_rls_context and has_table_keyword)
+    ):
         if detect_non_rls_sql(content):
             first_table = list(tables_in_file)[0] if tables_in_file else "schema"
             return [
@@ -746,8 +1154,8 @@ def parse_sql_file(
             f"Missing required '-- INVARIANT: <expression>' header in {os.path.basename(file_path)}"
         )
 
-    # 1. Non-RLS SQL detection (MySQL syntax with no policies)
-    if detect_non_rls_sql(content) and not has_policy_keyword and not explicit_invariants:
+    # 1. Non-RLS SQL detection (MySQL / SQLite / BigQuery syntax with no policies)
+    if detect_non_rls_sql(content) and not has_policy_keyword and not has_rls_keyword and not explicit_invariants:
         first_table = list(tables_in_file)[0] if tables_in_file else "schema"
         return [
             PolicyTarget(
@@ -779,27 +1187,62 @@ def parse_sql_file(
 
     targets: List[PolicyTarget] = []
 
-    # 3. Check for Tables lacking ENABLE ROW LEVEL SECURITY (only if file defines policies or RLS, and no explicit invariants)
-    if (has_rls_keyword or has_policy_keyword) and not explicit_invariants:
+    # 3. Check for Tables lacking ENABLE ROW LEVEL SECURITY (across single file or chronological migrations)
+    if (has_rls_keyword or has_policy_keyword or (has_repo_rls_context and has_table_keyword)) and not explicit_invariants:
+        repo_table_rls = (repo_sql_state or {}).get("table_rls_state", {})
+        repo_table_created_file = (repo_sql_state or {}).get("table_last_created_file", {})
         for tbl, cols in schemas.items():
-            if tbl not in rls_enabled_tables and not tbl.startswith("public_") and not tbl.endswith(("_lookup", "_ref", "_types")):
-                targets.append(
-                    PolicyTarget(
-                        file_path=file_path,
-                        table_name=tbl,
-                        schema=cols,
-                        policy_expr=sqlglot.parse_one("true", read="postgres"),
-                        policy_sql="NO ROW LEVEL SECURITY ENABLED",
-                        invariant_expr=sqlglot.parse_one("false", read="postgres"),
-                        invariant_sql="ENABLE ROW LEVEL SECURITY = true",
-                        target_type="Table Security (RLS Missing)",
-                        policy_name="missing_rls_enforcement",
-                        source="AUTO-LAW: rls_enforcement",
-                        description=f"CRITICAL: Table '{tbl}' exists without ENABLE ROW LEVEL SECURITY. All rows are completely exposed to unauthorized queries.",
-                        status_override="CRITICAL_MISSING_RLS",
-                        override_reason=f"Table '{tbl}' lacks ENABLE ROW LEVEL SECURITY statement.",
-                    )
+            if tbl.startswith("public_") or tbl.endswith(("_lookup", "_ref", "_types")):
+                continue
+            if tbl in rls_enabled_tables:
+                continue
+            if has_repo_rls_context:
+                # Resolved if a later migration enabled RLS or dropped/recreated this table
+                if tbl not in repo_table_rls or repo_table_rls.get(tbl) is True:
+                    continue
+                created_f = repo_table_created_file.get(tbl)
+                if created_f and created_f != abs_file_path:
+                    continue
+            targets.append(
+                PolicyTarget(
+                    file_path=file_path,
+                    table_name=tbl,
+                    schema=cols,
+                    policy_expr=sqlglot.parse_one("true", read="postgres"),
+                    policy_sql="NO ROW LEVEL SECURITY ENABLED",
+                    invariant_expr=sqlglot.parse_one("false", read="postgres"),
+                    invariant_sql="ENABLE ROW LEVEL SECURITY = true",
+                    target_type="Table Security (RLS Missing)",
+                    policy_name="missing_rls_enforcement",
+                    source="AUTO-LAW: rls_enforcement",
+                    description=f"CRITICAL: Table '{tbl}' exists without ENABLE ROW LEVEL SECURITY. All rows are completely exposed to unauthorized queries.",
+                    status_override="CRITICAL_MISSING_RLS",
+                    override_reason=f"Table '{tbl}' lacks ENABLE ROW LEVEL SECURITY statement.",
                 )
+            )
+        if has_repo_rls_context:
+            repo_table_disabled_file = (repo_sql_state or {}).get("table_disabled_file", {})
+            for tbl, dis_file in repo_table_disabled_file.items():
+                if dis_file == abs_file_path and repo_table_rls.get(tbl) is False and tbl not in schemas:
+                    if tbl.startswith("public_") or tbl.endswith(("_lookup", "_ref", "_types")):
+                        continue
+                    targets.append(
+                        PolicyTarget(
+                            file_path=file_path,
+                            table_name=tbl,
+                            schema={},
+                            policy_expr=sqlglot.parse_one("true", read="postgres"),
+                            policy_sql="ROW LEVEL SECURITY DISABLED",
+                            invariant_expr=sqlglot.parse_one("false", read="postgres"),
+                            invariant_sql="ENABLE ROW LEVEL SECURITY = true",
+                            target_type="Table Security (RLS Missing)",
+                            policy_name="missing_rls_enforcement",
+                            source="AUTO-LAW: rls_enforcement",
+                            description=f"CRITICAL: Table '{tbl}' has DISABLE ROW LEVEL SECURITY without subsequent re-enablement.",
+                            status_override="CRITICAL_MISSING_RLS",
+                            override_reason=f"Table '{tbl}' disables ROW LEVEL SECURITY.",
+                        )
+                    )
 
     # 4. Check for CREATE VIEW statements lacking security_invoker = true
     if not explicit_invariants:
@@ -834,10 +1277,11 @@ def parse_sql_file(
                 )
 
     # 5. Check for CREATE FUNCTION ... SECURITY DEFINER vulnerabilities (AST/token contextual)
-    if not explicit_invariants:
+    if not explicit_invariants and has_func_keyword and "DEFINER" in content.upper():
         stmt_tokens_list = _tokenize_sql_statements(content)
-        revoked_from_public, granted_to_public_clients = _extract_function_acl(stmt_tokens_list)
-        for stmt_tokens in stmt_tokens_list:
+        effective_sql_state = repo_sql_state if repo_sql_state is not None else collect_sql_repo_state_from_texts([(abs_file_path, content)])
+        func_entries_map = effective_sql_state.get("func_entries", {})
+        for stmt_idx, stmt_tokens in enumerate(stmt_tokens_list):
             if len(stmt_tokens) < 5 or stmt_tokens[0].text.upper() != "CREATE":
                 continue
             f_idx = 1
@@ -851,48 +1295,56 @@ def parse_sql_file(
             if not func_name:
                 continue
 
-            # Split header tokens before AS <body> (or full statement)
-            as_idx = None
-            body = ""
-            for k in range(after_name, len(stmt_tokens)):
-                if stmt_tokens[k].text.upper() == "AS" and k + 1 < len(stmt_tokens) and stmt_tokens[k + 1].token_type in (TokenType.HEREDOC_STRING, TokenType.STRING):
-                    as_idx = k
-                    body = stmt_tokens[k + 1].text
-                    break
-            header_slice = stmt_tokens[after_name : as_idx if as_idx is not None else len(stmt_tokens)]
-            header_text = content[stmt_tokens[after_name].start : header_slice[-1].end + 1] if header_slice else ""
-
-            if not re.search(r"\bSECURITY\s+DEFINER\b", header_text, re.IGNORECASE):
+            sig, pre_text, attrs_text, body = _split_function_tokens(content, stmt_tokens, after_name)
+            if not re.search(r"\bSECURITY\s+DEFINER\b", attrs_text, re.IGNORECASE):
                 continue
 
-            # Skip trigger functions (cannot be called directly via RPC), including quoted/schema-qualified pg_dump forms
-            if re.search(r'\bRETURNS\s+(?:[a-zA-Z0-9_"]+\.)?"?(?:event_)?trigger"?(?=\s|$|\b)', header_text, re.IGNORECASE):
+            cands = func_entries_map.get(func_name, [])
+            state_entry = next((c for c in cands if c.get("defined_file") == abs_file_path and c.get("stmt_idx") == stmt_idx), None)
+            if cands and state_entry is None:
+                # Superseded by a later CREATE OR REPLACE FUNCTION or DROP FUNCTION
+                continue
+            if not cands and repo_sql_state is not None:
+                # Function was dropped in a later migration
                 continue
 
+            is_trigger = bool(
+                state_entry["is_trigger"]
+                if state_entry is not None
+                else re.search(r'\bRETURNS\s+(?:[a-zA-Z0-9_"]+\.)?"?(?:event_)?trigger"?(?=\s|$|\b)', pre_text, re.IGNORECASE)
+            )
             has_search_path = bool(
-                re.search(r"\bSET\s+search_path\s*(?:=|\bTO\b)", header_text + "\n" + body, re.IGNORECASE)
+                state_entry["has_search_path"]
+                if state_entry is not None
+                else re.search(r"\bSET\s+search_path\s*(?:=|\bTO\b|\bFROM\s+CURRENT\b)", attrs_text + "\n" + body, re.IGNORECASE)
             )
             has_auth_check = bool(
-                re.search(r"auth\.uid\s*\(|auth\.role\s*\(|auth\.jwt\s*\(|current_setting\s*\(", body, re.IGNORECASE)
+                state_entry["has_auth_check"]
+                if state_entry is not None
+                else re.search(r"auth\.uid\s*\(|auth\.role\s*\(|auth\.jwt\s*\(|current_setting\s*\(", body, re.IGNORECASE)
             )
             has_dynamic_exec = bool(
-                re.search(r"EXECUTE\s+.*?(?:\|\||\+)|format\s*\([^)]*?%s", body, re.IGNORECASE)
+                state_entry["has_dynamic_exec"]
+                if state_entry is not None
+                else re.search(r"EXECUTE\s+.*?(?:\|\||\+)|format\s*\([^)]*?%s", body, re.IGNORECASE)
             )
-            is_exposed = (func_name not in revoked_from_public) or (func_name in granted_to_public_clients)
+            revoked = bool(state_entry["revoked_from_public"]) if state_entry is not None else False
+            granted_clients = bool(state_entry["granted_client_roles"]) if state_entry is not None else False
+            is_exposed = False if is_trigger else ((not revoked) or granted_clients)
 
-            # Hardened internal helpers (SET search_path + REVOKE FROM PUBLIC / restricted EXECUTE) are safe
             if has_search_path and not has_dynamic_exec and (not is_exposed or has_auth_check):
                 continue
 
             issues = []
             if has_dynamic_exec:
                 issues.append("dynamic SQL execution with unquoted concatenation (SQL injection risk)")
-            if not has_search_path and is_exposed:
+            if not has_search_path:
                 issues.append("missing 'SET search_path = public, pg_temp' (search_path hijacking risk)")
             if not has_auth_check and is_exposed and not has_search_path:
                 issues.append("missing auth.uid() authorization check inside exposed function body")
 
             if issues:
+                role_ctx = "trigger" if is_trigger else ("exposed to client roles" if is_exposed else "restricted to privileged roles")
                 targets.append(
                     PolicyTarget(
                         file_path=file_path,
@@ -905,9 +1357,11 @@ def parse_sql_file(
                         target_type="Function Security (SECURITY DEFINER)",
                         policy_name="security_definer_vulnerability",
                         source="AUTO-LAW: security_definer",
-                        description=f"CRITICAL: Function '{func_name}' is SECURITY DEFINER and exposed to client roles with vulnerabilities: {'; '.join(issues)}.",
+                        description=f"CRITICAL: Function '{func_name}' is SECURITY DEFINER ({role_ctx}) with vulnerabilities: {'; '.join(issues)}.",
+                        operation="FUNCTION",
+                        clause="SECURITY_DEFINER",
                         status_override="CRITICAL_SECURITY_DEFINER",
-                        override_reason=f"SECURITY DEFINER function vulnerabilities: {'; '.join(issues)}.",
+                        override_reason=f"SECURITY DEFINER function '{func_name}' vulnerabilities: {'; '.join(issues)}.",
                     )
                 )
 
@@ -925,6 +1379,8 @@ def parse_sql_file(
         all_policy_tbls = local_policy_tbls | {t.lower() for t in (repo_policy_tables or set())}
         for tbl in sorted(rls_enabled_tables):
             tl = tbl.lower()
+            if has_repo_rls_context and (repo_sql_state or {}).get("table_rls_state", {}).get(tl) is False:
+                continue
             if tl not in all_policy_tbls and tl.split(".")[-1] not in all_policy_tbls:
                 targets.append(
                     PolicyTarget(
@@ -1182,7 +1638,7 @@ def parse_sql_file(
             pass
 
     if not targets:
-        if (has_func_keyword or has_view_keyword or has_rls_keyword) and not (has_policy_keyword and not parsed_policies):
+        if (has_func_keyword or has_view_keyword or has_rls_keyword or (has_repo_rls_context and has_table_keyword)) and not (has_policy_keyword and not parsed_policies):
             return []
         raise ValueError(
             f"Missing required '-- INVARIANT: <expression>' header in {os.path.basename(file_path)}"

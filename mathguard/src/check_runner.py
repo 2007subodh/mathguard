@@ -599,7 +599,7 @@ def run_check_analysis(
             query_patterns_by_entity=query_patterns,
         )
         repo_ctx = build_repo_context(target_entities, query_patterns, sensitive_fields)
-        from .schema_loader import collect_sql_helper_functions, collect_sql_policy_tables
+        from .schema_loader import collect_sql_helper_functions, collect_sql_policy_tables, collect_sql_repo_state
         sql_target_files = [p for p in files_to_verify if p.lower().endswith(".sql")]
         sql_context_files = (
             [p for p in all_repo_policy_files if p.lower().endswith(".sql")]
@@ -608,6 +608,7 @@ def run_check_analysis(
         )
         repo_policy_tables = collect_sql_policy_tables(sql_context_files) if sql_context_files else set()
         repo_helper_functions = collect_sql_helper_functions(sql_context_files) if sql_context_files else {}
+        repo_sql_state = collect_sql_repo_state(sql_context_files) if sql_context_files else None
         for f in files_to_verify:
             try:
                 results = verify_file(
@@ -619,6 +620,7 @@ def run_check_analysis(
                     replay=False,
                     repo_policy_tables=repo_policy_tables,
                     repo_helper_functions=repo_helper_functions,
+                    repo_sql_state=repo_sql_state,
                 )
             except ValueError as exc:
                 if (is_dir_target or len(files_to_verify) > 1) and f.lower().endswith(".sql") and "Missing required '-- INVARIANT:" in str(exc):

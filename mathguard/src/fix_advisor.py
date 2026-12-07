@@ -105,6 +105,28 @@ def generate_fix_advice(
             ai_prompt=ai_prompt,
         )
 
+    # 2b. SECURITY DEFINER Function Vulnerability
+    if getattr(result, "policy_name", "") == "security_definer_vulnerability" or getattr(result, "clause", "") == "SECURITY_DEFINER":
+        impact = (
+            f"Function '{entity}' uses SECURITY DEFINER without hardened search_path or access guards. "
+            f"Callers can hijack object resolution via a mutable search_path and execute arbitrary code as the function owner."
+        )
+        fix_code = (
+            f"ALTER FUNCTION public.{entity}(...) SET search_path = public, pg_temp;\n"
+            f"-- Or pin search_path directly on CREATE OR REPLACE FUNCTION ... SECURITY DEFINER SET search_path = public, pg_temp"
+        )
+        ai_prompt = (
+            f"Harden SECURITY DEFINER function '{entity}' in {os.path.basename(result.file_path)}: "
+            f"Pin 'SET search_path = public, pg_temp' on the function definition (or via ALTER FUNCTION) "
+            f"and restrict EXECUTE permissions if it is not intended for client RPC calls."
+        )
+        return FixAdvice(
+            category="SECURITY_DEFINER_SEARCH_PATH",
+            impact_summary=impact,
+            suggested_fix_code=fix_code,
+            ai_prompt=ai_prompt,
+        )
+
     # 3. Mixed Public/Private Field Leak
     if sensitive_fields:
         fields_str = ", ".join(f"'{f}'" for f in sensitive_fields)

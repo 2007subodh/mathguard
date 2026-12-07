@@ -334,6 +334,7 @@ def verify_file(
     replay: bool = False,
     repo_policy_tables: Optional[set] = None,
     repo_helper_functions: Optional[Dict[str, Any]] = None,
+    repo_sql_state: Optional[Dict[str, Any]] = None,
 ) -> List[VerificationResult]:
     """Parses and verifies all targets in a SQL or Firebase rules file."""
     if file_path.endswith(".rules"):
@@ -353,6 +354,7 @@ def verify_file(
             lockfile_path=lockfile_path,
             repo_policy_tables=repo_policy_tables,
             extra_helper_functions=repo_helper_functions,
+            repo_sql_state=repo_sql_state,
         )
         results = [verify_target(t) for t in targets]
 
