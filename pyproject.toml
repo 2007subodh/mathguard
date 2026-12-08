@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mathguard-gate"
-version = "0.1.1"
+version = "0.1.2"
 description = "SMT-powered formal verification, exploit replay, app-flow compatibility, and full-stack security gate for PostgreSQL RLS and Firestore security rules."
 readme = "README.md"
 license = { text = "MIT" }

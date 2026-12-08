@@ -738,6 +738,7 @@ def discover_and_verify_repository(
     )
     from .firebase_loader import (
         build_firebase_targets,
+        match_rule_path_to_target,
         parse_firestore_rules_full,
         verify_firebase_target,
     )
@@ -795,7 +796,10 @@ def discover_and_verify_repository(
             matched_ai = [
                 inv for inv in ai_invariants
                 if (inv.file_path and os.path.basename(inv.file_path) == os.path.basename(tf))
-                or any(r.path == inv.target for r in allow_rules)
+                or any(
+                    r.path == inv.target or match_rule_path_to_target(r.path, inv.target) is not None
+                    for r in allow_rules
+                )
             ]
 
             fb_targets, _ = build_firebase_targets(

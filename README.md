@@ -42,7 +42,7 @@ Add `.github/workflows/mathguard.yml` (full example at [`examples/github-workflo
 ```yaml
 - uses: actions/checkout@v4
   with: { fetch-depth: 0 }
-- uses: 2007subodh/mathguard@v0.1.1
+- uses: 2007subodh/mathguard@v0.1.2
   with:
     changed-only: "true"
     base-ref: ${{ github.base_ref }}

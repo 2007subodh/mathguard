@@ -26,21 +26,27 @@ try:
     from mathguard.src.firebase_loader import (
         ExprParser,
         FirebaseZ3Compiler,
+        build_firebase_targets,
         inline_functions,
         parse_firestore_rules,
         tokenize_expr,
         verify_firebase_file,
+        verify_firebase_target,
     )
+    from mathguard.src.universal_laws import InvariantSpec
     from mathguard.src.verifier import verify_file
 except ImportError:
     from src.firebase_loader import (
         ExprParser,
         FirebaseZ3Compiler,
+        build_firebase_targets,
         inline_functions,
         parse_firestore_rules,
         tokenize_expr,
         verify_firebase_file,
+        verify_firebase_target,
     )
+    from src.universal_laws import InvariantSpec
     from src.verifier import verify_file
 
 
@@ -202,3 +208,179 @@ def test_no_invariants_notice(capsys):
     assert len(discovered) == 1
     assert discovered[0][0] == "/items/{itemId}"
     assert "read" in discovered[0][1] and "write" in discovered[0][1]
+
+
+def test_overlapping_wildcard_match_or_composition_detects_bypass(tmp_path):
+    """Overlapping broader match blocks (e.g. /{document=**}) OR-compose into /users/{userId} and break subscriptionPlan protection."""
+    rules_text = """
+    rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} {
+          allow write: if true;
+        }
+        match /users/{userId} {
+          allow read: if request.auth != null && request.auth.uid == userId;
+          allow update: if request.auth != null && request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'subscriptionPlan']);
+        }
+      }
+    }
+    """
+    rules_file = tmp_path / "overlap_bypass.rules"
+    rules_file.write_text(rules_text, encoding="utf-8")
+
+    # 1. Specific invariant on /users/{userId} update protecting subscriptionPlan MUST fail (SAT) due to /{document=**}
+    inv_expr = "!request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionPlan'])"
+    inv_spec = InvariantSpec(
+        target="/users/{userId}",
+        operation="update",
+        expression_str=inv_expr,
+        expression_ast=ExprParser(tokenize_expr(inv_expr)).parse(),
+        source="EXPLICIT",
+        description="Users cannot modify subscriptionPlan",
+    )
+    targets, _ = build_firebase_targets(
+        str(rules_file),
+        content=rules_text,
+        auto_laws=False,
+        extra_specs=[inv_spec],
+    )
+    user_update_targets = [t for t in targets if t.path == "/users/{userId}" and t.operation == "update"]
+    assert len(user_update_targets) == 1
+    res = verify_firebase_target(user_update_targets[0])
+    assert res.is_safe is False
+    assert "BUG FOUND (SAT)" in res.status
+
+    # 2. Full auto_laws verification flags BOTH standalone /{document=**} AND /users/{userId} update, while /users/{userId} read remains safe
+    auto_results = verify_firebase_file(str(rules_file), auto_laws=True)
+    broad_write = [r for r in auto_results if r.table_name == "/{document=**}" and "write" in r.operation]
+    user_update = [r for r in auto_results if r.table_name == "/users/{userId}" and "update" in r.operation]
+    user_read = [r for r in auto_results if r.table_name == "/users/{userId}" and "read" in r.operation]
+
+    assert broad_write and any(not r.is_safe and "BUG FOUND" in r.status for r in broad_write)
+    assert user_update and any(not r.is_safe and "BUG FOUND" in r.status for r in user_update)
+    assert user_read and all(r.is_safe for r in user_read)
+
+
+def test_overlapping_nested_recursive_and_single_wildcard_alignment(tmp_path):
+    """Tests /users/{userId}/{rest=**} (0+ segments in v2) and single-segment {var} wildcard renaming."""
+    # 1. /users/{userId}/{rest=**} overlaps /users/{userId} in rules_version = '2'
+    rules_rest = """
+    rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /users/{userId} {
+          allow update: if request.auth != null && request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionPlan']);
+          match /{rest=**} {
+            allow write: if true;
+          }
+        }
+      }
+    }
+    """
+    inv_expr = "!request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionPlan'])"
+    inv_spec = InvariantSpec(
+        target="/users/{userId}",
+        operation="update",
+        expression_str=inv_expr,
+        expression_ast=ExprParser(tokenize_expr(inv_expr)).parse(),
+        source="EXPLICIT",
+        description="Users cannot modify subscriptionPlan",
+    )
+    targets, _ = build_firebase_targets(
+        str(tmp_path / "rest_overlap.rules"),
+        content=rules_rest,
+        auto_laws=False,
+        extra_specs=[inv_spec],
+    )
+    assert len(targets) == 1
+    res = verify_firebase_target(targets[0])
+    assert res.is_safe is False
+    assert "BUG FOUND (SAT)" in res.status
+
+    # 2. Single-segment wildcard alignment: /{collection}/{uid} aligned onto /users/{userId} preserves owner proof
+    rules_single_aligned = """
+    rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{collection}/{uid} {
+          allow update: if request.auth != null && request.auth.uid == uid;
+        }
+        match /users/{userId} {
+          allow update: if false;
+        }
+      }
+    }
+    """
+    owner_inv = "request.auth != null && request.auth.uid == userId"
+    owner_spec = InvariantSpec(
+        target="/users/{userId}",
+        operation="update",
+        expression_str=owner_inv,
+        expression_ast=ExprParser(tokenize_expr(owner_inv)).parse(),
+        source="EXPLICIT",
+        description="Only owner can update user doc",
+    )
+    aligned_targets, _ = build_firebase_targets(
+        str(tmp_path / "single_aligned.rules"),
+        content=rules_single_aligned,
+        auto_laws=False,
+        extra_specs=[owner_spec],
+    )
+    assert len(aligned_targets) == 1
+    aligned_res = verify_firebase_target(aligned_targets[0])
+    assert aligned_res.is_safe is True
+    assert "PROVEN SAFE" in aligned_res.status
+
+
+def test_non_overlapping_paths_do_not_falsely_merge(tmp_path):
+    """Disjoint paths (/posts/{postId} vs /users/{userId}) and default-deny /{document=**} must not falsely merge."""
+    rules_text = """
+    rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} {
+          allow read, write: if false;
+        }
+        match /posts/{postId} {
+          allow write: if true;
+        }
+        match /users/{userId} {
+          allow read: if request.auth != null && request.auth.uid == userId;
+          allow update: if request.auth != null && request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'subscriptionPlan']);
+        }
+      }
+    }
+    """
+    rules_file = tmp_path / "disjoint.rules"
+    rules_file.write_text(rules_text, encoding="utf-8")
+
+    inv_expr = "!request.resource.data.diff(resource.data).affectedKeys().hasAny(['subscriptionPlan'])"
+    inv_spec = InvariantSpec(
+        target="/users/{userId}",
+        operation="update",
+        expression_str=inv_expr,
+        expression_ast=ExprParser(tokenize_expr(inv_expr)).parse(),
+        source="EXPLICIT",
+        description="Users cannot modify subscriptionPlan",
+    )
+    explicit_targets, _ = build_firebase_targets(
+        str(rules_file),
+        content=rules_text,
+        auto_laws=False,
+        extra_specs=[inv_spec],
+    )
+    assert len(explicit_targets) == 1
+    assert verify_firebase_target(explicit_targets[0]).is_safe is True
+
+    auto_results = verify_firebase_file(str(rules_file), auto_laws=True)
+    user_results = [r for r in auto_results if r.table_name == "/users/{userId}"]
+    catchall_results = [r for r in auto_results if r.table_name == "/{document=**}"]
+    post_results = [r for r in auto_results if r.table_name == "/posts/{postId}"]
+
+    assert user_results and all(r.is_safe for r in user_results)
+    assert catchall_results and all(r.is_safe for r in catchall_results)
+    assert post_results and any(not r.is_safe and "BUG FOUND" in r.status for r in post_results)

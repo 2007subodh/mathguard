@@ -634,6 +634,48 @@ def substitute_ast(node: ExprNode, mapping: Dict[str, ExprNode]) -> ExprNode:
     return node
 
 
+def _substitute_path_wildcards(node: ExprNode, mapping: Dict[str, ExprNode]) -> ExprNode:
+    """Rewrites wildcard VarNodes and $(wildcard) path interpolations using mapping."""
+    if not mapping:
+        return node
+    rewritten = substitute_ast(node, mapping)
+
+    def _rewrite_paths(n: ExprNode) -> ExprNode:
+        if isinstance(n, LiteralNode) and n.sort == "Path" and isinstance(n.val, str):
+            new_val = n.val
+            for old_name, replacement in mapping.items():
+                token = f"$({old_name})"
+                if token in new_val:
+                    if isinstance(replacement, VarNode):
+                        new_val = new_val.replace(token, f"$({replacement.name})")
+                    elif isinstance(replacement, LiteralNode):
+                        new_val = new_val.replace(token, str(replacement.val))
+            return LiteralNode(new_val, "Path") if new_val != n.val else n
+        if isinstance(n, MemberNode):
+            return MemberNode(_rewrite_paths(n.obj), n.field)
+        if isinstance(n, MethodCallNode):
+            return MethodCallNode(_rewrite_paths(n.obj), n.method_name, [_rewrite_paths(a) for a in n.args])
+        if isinstance(n, IndexNode):
+            return IndexNode(_rewrite_paths(n.obj), _rewrite_paths(n.key))
+        if isinstance(n, TernaryNode):
+            return TernaryNode(_rewrite_paths(n.cond), _rewrite_paths(n.true_expr), _rewrite_paths(n.false_expr))
+        if isinstance(n, TypeCheckNode):
+            return TypeCheckNode(_rewrite_paths(n.expr), n.target_type)
+        if isinstance(n, BinaryOpNode):
+            return BinaryOpNode(n.op, _rewrite_paths(n.left), _rewrite_paths(n.right))
+        if isinstance(n, UnaryOpNode):
+            return UnaryOpNode(n.op, _rewrite_paths(n.expr))
+        if isinstance(n, CallNode):
+            return CallNode(n.func_name, [_rewrite_paths(a) for a in n.args])
+        if isinstance(n, ListNode):
+            return ListNode([_rewrite_paths(e) for e in n.elements])
+        if isinstance(n, MapNode):
+            return MapNode([(_rewrite_paths(k), _rewrite_paths(v)) for k, v in n.entries])
+        return n
+
+    return _rewrite_paths(rewritten)
+
+
 def check_inlined_helper_errors(
     node: ExprNode, functions: Dict[str, HelperFunction], visited: Optional[Set[str]] = None
 ) -> Optional[str]:
@@ -937,6 +979,180 @@ def clean_display_path(full_path: str) -> str:
     if not p.startswith("/"):
         p = "/" + p
     return p
+
+
+@dataclass(frozen=True)
+class _PathSegment:
+    kind: str  # "LITERAL", "SINGLE", "MULTI"
+    value: str
+
+
+def _parse_rules_version(content: str) -> str:
+    """Extracts Firestore rules_version ('1' or '2'); defaults to '2'."""
+    m = re.search(r"^\s*rules_version\s*=\s*['\"]?(\d+)['\"]?\s*;", content or "", re.MULTILINE)
+    return m.group(1) if m else "2"
+
+
+def _parse_match_segments(path: str) -> List[_PathSegment]:
+    """Parses a cleaned Firestore/Storage match path into typed segments."""
+    segs: List[_PathSegment] = []
+    for raw in clean_display_path(path).strip("/").split("/"):
+        if not raw:
+            continue
+        m_multi = re.match(r"^\{([a-zA-Z0-9_]+)=\*\*\}$", raw)
+        if m_multi:
+            segs.append(_PathSegment("MULTI", m_multi.group(1)))
+            continue
+        m_single = re.match(r"^\{([a-zA-Z0-9_]+)(?:=\*)?\}$", raw)
+        if m_single:
+            segs.append(_PathSegment("SINGLE", m_single.group(1)))
+            continue
+        segs.append(_PathSegment("LITERAL", raw))
+    return segs
+
+
+def match_rule_path_to_target(
+    rule_path: str,
+    target_path: str,
+    allow_zero_multi: bool = True,
+) -> Optional[Dict[str, ExprNode]]:
+    """Checks whether rule_path covers all documents matched by target_path.
+
+    Supports literal segments, single-segment {var}/{var=*} wildcards, and recursive
+    {var=**} wildcards (0+ segments in rules_version '2', 1+ in '1').
+    Returns a wildcard substitution map from rule_path wildcards to target_path
+    expressions (VarNode or LiteralNode), or None if rule_path does not cover target_path.
+    """
+    r_segs = _parse_match_segments(rule_path)
+    t_segs = _parse_match_segments(target_path)
+    if not r_segs and not t_segs:
+        return {}
+    if not r_segs:
+        return None
+
+    min_multi = 0 if allow_zero_multi else 1
+
+    def _match(ri: int, ti: int) -> Optional[Dict[str, ExprNode]]:
+        if ri == len(r_segs) and ti == len(t_segs):
+            return {}
+        if ri == len(r_segs):
+            return None
+
+        rs = r_segs[ri]
+        if rs.kind == "MULTI":
+            remaining = len(t_segs) - ti
+            if ri == len(r_segs) - 1:
+                if remaining >= min_multi:
+                    return {}
+                return None
+            for consume in range(min_multi, remaining + 1):
+                tail = _match(ri + 1, ti + consume)
+                if tail is not None:
+                    return tail
+            return None
+
+        if ti >= len(t_segs):
+            return None
+
+        ts = t_segs[ti]
+        if ts.kind == "MULTI":
+            return None
+
+        if rs.kind == "LITERAL":
+            if ts.kind == "LITERAL" and rs.value == ts.value:
+                return _match(ri + 1, ti + 1)
+            return None
+
+        # rs.kind == "SINGLE"
+        tail = _match(ri + 1, ti + 1)
+        if tail is None:
+            return None
+        if ts.kind == "LITERAL":
+            tail.setdefault(rs.value, LiteralNode(ts.value, "String"))
+        elif rs.value != ts.value:
+            tail.setdefault(rs.value, VarNode(ts.value))
+        return tail
+
+    return _match(0, 0)
+
+
+def _match_overlapping_rules(
+    target_path: str,
+    target_op: str,
+    allow_rules: List[AllowRule],
+    allow_zero_multi: bool = True,
+    allow_single_same_path_fallback: bool = True,
+) -> List[Tuple[AllowRule, Dict[str, ExprNode]]]:
+    """Finds all AllowRules covering target_path for target_op, ordered exact-first with wildcard mappings."""
+    norm_op = (target_op or "read").lower().strip()
+    accepted_ops = OPERATION_EXPANSIONS.get(norm_op, [norm_op])
+
+    exact_matches: List[Tuple[AllowRule, Dict[str, ExprNode]]] = []
+    broader_matches: List[Tuple[AllowRule, Dict[str, ExprNode]]] = []
+
+    for r in allow_rules:
+        op_matches = (
+            not norm_op
+            or norm_op in (r.raw_operations or [])
+            or any(op in accepted_ops for op in r.operations)
+        )
+        if not op_matches:
+            continue
+        if r.path == target_path:
+            exact_matches.append((r, {}))
+            continue
+        mapping = match_rule_path_to_target(r.path, target_path, allow_zero_multi=allow_zero_multi)
+        if mapping is not None:
+            broader_matches.append((r, mapping))
+
+    matched = exact_matches + broader_matches
+    if not matched and allow_single_same_path_fallback:
+        same_path = [r for r in allow_rules if r.path == target_path]
+        if len(same_path) == 1:
+            matched = [(same_path[0], {})]
+    return matched
+
+
+def _combine_matched_rule_asts(
+    target_path: str,
+    matched_pairs: List[Tuple[AllowRule, Dict[str, ExprNode]]],
+    omit_false_when_nonempty: bool = False,
+) -> Tuple[Optional[ExprNode], str, List[str]]:
+    """OR-combines matched AllowRules with wildcard alignment into (combined_ast, combined_sql, wildcards)."""
+    effective_pairs = matched_pairs
+    if omit_false_when_nonempty:
+        non_false = [
+            (r, m)
+            for r, m in matched_pairs
+            if not (
+                isinstance(r.condition_ast, LiteralNode)
+                and r.condition_ast.sort == "Bool"
+                and r.condition_ast.val is False
+            )
+        ]
+        if non_false:
+            effective_pairs = non_false
+
+    all_wildcards: List[str] = []
+    for w in extract_wildcards(target_path):
+        if w not in all_wildcards:
+            all_wildcards.append(w)
+
+    combined_ast: Optional[ExprNode] = None
+    raw_parts: List[str] = []
+    for r, mapping in effective_pairs:
+        for w in r.wildcards:
+            if w not in mapping and w not in all_wildcards:
+                all_wildcards.append(w)
+        if r.condition_ast is None:
+            raw_parts.append(r.condition_raw)
+            continue
+        aligned = _substitute_path_wildcards(r.condition_ast, mapping)
+        raw_part = expr_to_firestore_str(aligned) if mapping else r.condition_raw
+        raw_parts.append(raw_part)
+        combined_ast = aligned if combined_ast is None else BinaryOpNode("||", combined_ast, aligned)
+
+    return combined_ast, " || ".join(raw_parts), all_wildcards
 
 
 def extract_match_path(text: str, pos: int) -> Tuple[str, int]:
@@ -1968,7 +2184,10 @@ def analyze_cross_resource_trust(
     # Mark explicitly write-locked collections as trusted
     for r in allow_rules:
         if any(op in ("write", "create", "update") for op in r.operations):
-            matching_for_p = [wr for wr in write_rules if wr.path == r.path]
+            matching_for_p = [
+                wr for wr in write_rules
+                if wr.path == r.path or match_rule_path_to_target(wr.path, r.path) is not None
+            ]
             if all(
                 wr.parse_error is None
                 and isinstance(wr.condition_ast, LiteralNode)
@@ -2249,22 +2468,25 @@ def parse_firestore_rules_with_context(
         else TrustGraphInfo()
     )
 
-    # Map explicit // INVARIANT annotations cleanly (preserving explicit backward compatibility)
+    allow_zero_multi = _parse_rules_version(content) != "1"
+
+    # Map explicit // INVARIANT annotations cleanly (OR-combining overlapping covering rules)
     explicit_targets: List[FirebaseTarget] = []
     for inv in invariants:
         inv_op = (inv.operation or "").lower().strip()
-        matching_rules = [
-            r for r in allow_rules
-            if r.path == inv.path and (
-                not inv_op
-                or inv_op in (r.raw_operations or [])
-                or inv_op in r.operations
-                or (inv_op == "read" and any(o in ("get", "list") for o in r.operations))
-                or (inv_op == "write" and any(o in ("create", "update", "delete") for o in r.operations))
-            )
-        ]
-        if not matching_rules:
-            matching_rules = [r for r in allow_rules if r.path == inv.path]
+        if not inv_op:
+            exact_for_inv = [r for r in allow_rules if r.path == inv.path]
+            if exact_for_inv:
+                inv_op = exact_for_inv[0].raw_operations[0] if exact_for_inv[0].raw_operations else exact_for_inv[0].operations[0]
+
+        matched_pairs = _match_overlapping_rules(
+            inv.path,
+            inv_op,
+            allow_rules,
+            allow_zero_multi=allow_zero_multi,
+            allow_single_same_path_fallback=True,
+        )
+        matching_rules = [r for r, _ in matched_pairs]
         if not matching_rules:
             continue
 
@@ -2275,17 +2497,18 @@ def parse_firestore_rules_with_context(
             parse_issues.append(inv.parse_error)
 
         if parse_issues or any(r.condition_ast is None for r in matching_rules) or inv.expression_ast is None:
+            _, combined_raw_sql, all_wildcards = _combine_matched_rule_asts(inv.path, matched_pairs)
             explicit_targets.append(
                 FirebaseTarget(
                     file_path=file_path,
                     path=inv.path,
                     operation=target_op,
                     raw_operation=target_op,
-                    rule_sql=" || ".join(r.condition_raw for r in matching_rules),
+                    rule_sql=combined_raw_sql,
                     rule_ast=None,
                     invariant_sql=inv.expression_raw,
                     invariant_ast=None,
-                    wildcards=list(matching_rules[0].wildcards),
+                    wildcards=all_wildcards,
                     source="EXPLICIT",
                     description="Explicit // INVARIANT comment from rules file",
                     service_type=matching_rules[0].service_type,
@@ -2296,16 +2519,7 @@ def parse_firestore_rules_with_context(
             )
             continue
 
-        combined_ast = matching_rules[0].condition_ast
-        combined_raw_parts = [matching_rules[0].condition_raw]
-        all_wildcards = list(matching_rules[0].wildcards)
-
-        for other_rule in matching_rules[1:]:
-            combined_ast = BinaryOpNode("||", combined_ast, other_rule.condition_ast)  # type: ignore[arg-type]
-            combined_raw_parts.append(other_rule.condition_raw)
-            for w in other_rule.wildcards:
-                if w not in all_wildcards:
-                    all_wildcards.append(w)
+        combined_ast, combined_raw_sql, all_wildcards = _combine_matched_rule_asts(inv.path, matched_pairs)
 
         explicit_targets.append(
             FirebaseTarget(
@@ -2313,7 +2527,7 @@ def parse_firestore_rules_with_context(
                 path=inv.path,
                 operation=target_op,
                 raw_operation=target_op,
-                rule_sql=" || ".join(combined_raw_parts),
+                rule_sql=combined_raw_sql,
                 rule_ast=combined_ast,
                 invariant_sql=inv.expression_raw,
                 invariant_ast=inv.expression_ast,
@@ -3211,12 +3425,21 @@ def _canonical_invariant_key(expr_str: str) -> str:
     return re.sub(r"\s+", "", (expr_str or "").strip().lower())
 
 
-def _canonical_op_bucket(op: str, matched_rules: List[AllowRule]) -> str:
+def _canonical_op_bucket(
+    op: str,
+    matched_rules: List[AllowRule],
+    target_path: Optional[str] = None,
+) -> str:
     """Normalizes operation names (read <-> get/list, write <-> create/update/delete) consistently for deduplication."""
     ol = (op or "read").lower().strip()
-    if any("read" in (r.raw_operations or []) for r in matched_rules) and ol in ("read", "get", "list"):
+    bucket_rules = (
+        [r for r in matched_rules if r.path == target_path]
+        if target_path is not None
+        else []
+    ) or matched_rules
+    if any("read" in (r.raw_operations or []) for r in bucket_rules) and ol in ("read", "get", "list"):
         return "read"
-    if any("write" in (r.raw_operations or []) for r in matched_rules) and ol in ("write", "create", "update", "delete"):
+    if any("write" in (r.raw_operations or []) for r in bucket_rules) and ol in ("write", "create", "update", "delete"):
         return "write"
     return ol
 
@@ -3224,18 +3447,21 @@ def _canonical_op_bucket(op: str, matched_rules: List[AllowRule]) -> str:
 def _detect_write_only_intake_paths(
     allow_rules: List[AllowRule],
     trust_graph: TrustGraphInfo,
+    allow_zero_multi: bool = True,
 ) -> Set[str]:
     """Identifies paths with authenticated allow create paired with strictly admin/mod-locked read/update/delete."""
     from .universal_laws import ACCOUNT_ROLE_ENTITIES, WALLET_KEYWORDS
     from .policy_classifier import SENSITIVE_ENTITIES
     from .repo_scanner import normalize_entity_name
 
-    rules_by_path: Dict[str, List[AllowRule]] = {}
-    for r in allow_rules:
-        rules_by_path.setdefault(r.path, []).append(r)
+    declared_paths = list(dict.fromkeys(r.path for r in allow_rules))
 
     intake_paths: Set[str] = set()
-    for path, p_rules in rules_by_path.items():
+    for path in declared_paths:
+        p_rules = [
+            r for r in allow_rules
+            if r.path == path or match_rule_path_to_target(r.path, path, allow_zero_multi=allow_zero_multi) is not None
+        ]
         ent_norm = normalize_entity_name(path)
         if ent_norm in ACCOUNT_ROLE_ENTITIES or ent_norm in SENSITIVE_ENTITIES:
             continue
@@ -3328,14 +3554,19 @@ def _detect_write_only_intake_paths(
     return intake_paths
 
 
-def _detect_read_only_paths(allow_rules: List[AllowRule]) -> Set[str]:
-    """Returns paths that have no write/create/update/delete rules or whose write rules are all literally false."""
-    rules_by_path: Dict[str, List[AllowRule]] = {}
-    for r in allow_rules:
-        rules_by_path.setdefault(r.path, []).append(r)
+def _detect_read_only_paths(
+    allow_rules: List[AllowRule],
+    allow_zero_multi: bool = True,
+) -> Set[str]:
+    """Returns paths that have no write/create/update/delete rules or whose covering write rules are all literally false."""
+    declared_paths = list(dict.fromkeys(r.path for r in allow_rules))
 
     ro_paths: Set[str] = set()
-    for path, p_rules in rules_by_path.items():
+    for path in declared_paths:
+        p_rules = [
+            r for r in allow_rules
+            if r.path == path or match_rule_path_to_target(r.path, path, allow_zero_multi=allow_zero_multi) is not None
+        ]
         write_rules = [
             r for r in p_rules
             if any(op in ("write", "create", "update", "delete") for op in r.operations)
@@ -3354,20 +3585,24 @@ def _detect_read_only_paths(allow_rules: List[AllowRule]) -> Set[str]:
 def _detect_append_only_catalog_paths(
     allow_rules: List[AllowRule],
     repo_context: Optional[Dict[str, Any]] = None,
+    allow_zero_multi: bool = True,
 ) -> Set[str]:
     """Identifies shared catalog paths with authenticated create-only writes and no update/delete exposure."""
     from .universal_laws import ACCOUNT_ROLE_ENTITIES, OWNER_WILDCARD_NAMES, PRIVILEGE_FIELD_NAMES, WALLET_KEYWORDS
     from .policy_classifier import SENSITIVE_ENTITIES
     from .repo_scanner import normalize_entity_name
 
-    rules_by_path: Dict[str, List[AllowRule]] = {}
-    for r in allow_rules:
-        rules_by_path.setdefault(r.path, []).append(r)
+    declared_paths = list(dict.fromkeys(r.path for r in allow_rules))
 
     sens_map = (repo_context or {}).get("sensitive_fields", {})
     catalog_paths: Set[str] = set()
 
-    for path, p_rules in rules_by_path.items():
+    for path in declared_paths:
+        p_rules = [
+            r for r in allow_rules
+            if r.path == path or match_rule_path_to_target(r.path, path, allow_zero_multi=allow_zero_multi) is not None
+        ]
+        path_wildcards = extract_wildcards(path)
         ent_norm = normalize_entity_name(path)
         if ent_norm in ACCOUNT_ROLE_ENTITIES or ent_norm in SENSITIVE_ENTITIES:
             continue
@@ -3375,7 +3610,7 @@ def _detect_append_only_catalog_paths(
             continue
         if sens_map.get(ent_norm):
             continue
-        if any(w.lower() in OWNER_WILDCARD_NAMES for w in p_rules[0].wildcards):
+        if any(w.lower() in OWNER_WILDCARD_NAMES for w in path_wildcards):
             continue
 
         read_rules = [r for r in p_rules if any(op in ("get", "list") for op in r.operations)]
@@ -3605,27 +3840,28 @@ def build_firebase_targets(
     if explicit_targets and not extra_specs:
         return explicit_targets, discovered
 
+    allow_zero_multi = _parse_rules_version(content) != "1"
     rule_index_map: Dict[int, AllowRule] = {idx: r for idx, r in enumerate(allow_rules)}
     rule_id_to_idx: Dict[int, int] = {id(r): idx for idx, r in enumerate(allow_rules)}
 
-    def match_rules_for_spec(inv_spec: Any) -> Tuple[str, List[AllowRule]]:
+    def _match_rules_with_mappings(inv_spec: Any) -> Tuple[str, List[Tuple[AllowRule, Dict[str, ExprNode]]]]:
         target_op = (inv_spec.operation or "read").lower().strip()
-        accepted_ops = OPERATION_EXPANSIONS.get(target_op, [target_op])
-        matching_rules = [
-            r for r in allow_rules
-            if r.path == inv_spec.target and (
-                target_op in (r.raw_operations or [])
-                or any(op in accepted_ops for op in r.operations)
-            )
-        ]
-        if not matching_rules:
-            same_path = [r for r in allow_rules if r.path == inv_spec.target]
-            if len(same_path) == 1:
-                matching_rules = same_path
-        return target_op, matching_rules
+        matched_pairs = _match_overlapping_rules(
+            inv_spec.target,
+            target_op,
+            allow_rules,
+            allow_zero_multi=allow_zero_multi,
+            allow_single_same_path_fallback=True,
+        )
+        return target_op, matched_pairs
+
+    def match_rules_for_spec(inv_spec: Any) -> Tuple[str, List[AllowRule]]:
+        target_op, matched_pairs = _match_rules_with_mappings(inv_spec)
+        return target_op, [r for r, _ in matched_pairs]
 
     def build_target_from_spec(inv_spec: Any) -> Optional[FirebaseTarget]:
-        target_op, matching_rules = match_rules_for_spec(inv_spec)
+        target_op, matched_pairs = _match_rules_with_mappings(inv_spec)
+        matching_rules = [r for r, _ in matched_pairs]
         if not matching_rules:
             return None
 
@@ -3642,16 +3878,17 @@ def build_firebase_targets(
         parse_errs = [r.parse_error for r in matching_rules if r.parse_error]
         if parse_errs or any(r.condition_ast is None for r in matching_rules):
             err_msg = "; ".join(parse_errs) or "Unparseable Firestore rule expression"
+            _, combined_raw_sql, all_wildcards = _combine_matched_rule_asts(inv_spec.target, matched_pairs)
             return FirebaseTarget(
                 file_path=file_path,
                 path=inv_spec.target,
                 operation=target_op,
                 raw_operation=target_raw_op or target_op,
-                rule_sql=" || ".join(r.condition_raw for r in matching_rules),
+                rule_sql=combined_raw_sql,
                 rule_ast=None,
                 invariant_sql=inv_spec.expression_str,
                 invariant_ast=None,
-                wildcards=list(matching_rules[0].wildcards),
+                wildcards=all_wildcards,
                 source=inv_spec.source,
                 description=inv_spec.description,
                 service_type=matching_rules[0].service_type,
@@ -3665,16 +3902,17 @@ def build_firebase_targets(
         if inv_ast is not None:
             helper_err = check_inlined_helper_errors(inv_ast, functions)
             if helper_err:
+                _, combined_raw_sql, all_wildcards = _combine_matched_rule_asts(inv_spec.target, matched_pairs)
                 return FirebaseTarget(
                     file_path=file_path,
                     path=inv_spec.target,
                     operation=target_op,
                     raw_operation=target_raw_op or target_op,
-                    rule_sql=" || ".join(r.condition_raw for r in matching_rules),
+                    rule_sql=combined_raw_sql,
                     rule_ast=None,
                     invariant_sql=inv_spec.expression_str,
                     invariant_ast=None,
-                    wildcards=list(matching_rules[0].wildcards),
+                    wildcards=all_wildcards,
                     source=inv_spec.source,
                     description=inv_spec.description,
                     service_type=matching_rules[0].service_type,
@@ -3684,25 +3922,14 @@ def build_firebase_targets(
                 )
             inv_ast = inline_functions(inv_ast, functions)
 
-        combined_ast = matching_rules[0].condition_ast
-        assert combined_ast is not None
-        combined_raw_parts = [matching_rules[0].condition_raw]
-        all_wildcards = list(matching_rules[0].wildcards)
-
-        for other_rule in matching_rules[1:]:
-            assert other_rule.condition_ast is not None
-            combined_ast = BinaryOpNode("||", combined_ast, other_rule.condition_ast)
-            combined_raw_parts.append(other_rule.condition_raw)
-            for w in other_rule.wildcards:
-                if w not in all_wildcards:
-                    all_wildcards.append(w)
+        combined_ast, combined_raw_sql, all_wildcards = _combine_matched_rule_asts(inv_spec.target, matched_pairs)
 
         return FirebaseTarget(
             file_path=file_path,
             path=inv_spec.target,
             operation=target_op,
             raw_operation=target_raw_op or target_op,
-            rule_sql=" || ".join(combined_raw_parts),
+            rule_sql=combined_raw_sql,
             rule_ast=combined_ast,
             invariant_sql=inv_spec.expression_str,
             invariant_ast=inv_ast,
@@ -3760,30 +3987,55 @@ def build_firebase_targets(
             if t:
                 locked_targets.append(t)
 
-    # 4. Universal Laws across valid rules (passing Trust Graph context!)
+    # 4. Universal Laws across valid rules (passing Trust Graph context + overlapping rules!)
     auto_law_targets: List[FirebaseTarget] = []
     if auto_laws:
         from .universal_laws import generate_firestore_universal_laws
-        write_only_intake_paths = _detect_write_only_intake_paths(allow_rules, trust_graph)
-        read_only_paths = _detect_read_only_paths(allow_rules)
-        append_only_catalog_paths = _detect_append_only_catalog_paths(allow_rules, repo_context=repo_context)
+        write_only_intake_paths = _detect_write_only_intake_paths(
+            allow_rules, trust_graph, allow_zero_multi=allow_zero_multi
+        )
+        read_only_paths = _detect_read_only_paths(allow_rules, allow_zero_multi=allow_zero_multi)
+        append_only_catalog_paths = _detect_append_only_catalog_paths(
+            allow_rules, repo_context=repo_context, allow_zero_multi=allow_zero_multi
+        )
         for idx, r in valid_rules_with_idx:
             ops_to_evaluate = r.raw_operations or r.operations
-            rule_trusted_branches = trust_graph.trusted_branches_by_rule.get(idx, [])
-            rule_trusted_mod_branches = trust_graph.trusted_mod_branches_by_rule.get(idx, [])
             is_intake = r.path in write_only_intake_paths
             is_ro = r.path in read_only_paths
             is_cat = r.path in append_only_catalog_paths
             for op in ops_to_evaluate:
+                op_pairs = _match_overlapping_rules(
+                    r.path,
+                    op,
+                    allow_rules,
+                    allow_zero_multi=allow_zero_multi,
+                    allow_single_same_path_fallback=False,
+                )
+                valid_pairs = [(mr, m) for mr, m in op_pairs if not mr.parse_error and mr.condition_ast is not None]
+                if not valid_pairs:
+                    valid_pairs = [(r, {})]
+                eff_ast, eff_raw, eff_wildcards = _combine_matched_rule_asts(
+                    r.path, valid_pairs, omit_false_when_nonempty=True
+                )
+                eff_admin_branches: List[ExprNode] = []
+                eff_mod_branches: List[ExprNode] = []
+                for mr, mapping in valid_pairs:
+                    mr_idx = rule_id_to_idx.get(id(mr))
+                    if mr_idx is None:
+                        continue
+                    for tb in trust_graph.trusted_branches_by_rule.get(mr_idx, []):
+                        eff_admin_branches.append(_substitute_path_wildcards(tb, mapping))
+                    for mb in trust_graph.trusted_mod_branches_by_rule.get(mr_idx, []):
+                        eff_mod_branches.append(_substitute_path_wildcards(mb, mapping))
                 laws = generate_firestore_universal_laws(
                     path=r.path,
-                    wildcards=r.wildcards,
+                    wildcards=eff_wildcards,
                     operations=[op],
-                    condition_raw=r.condition_raw,
-                    condition_ast=r.condition_ast,
+                    condition_raw=eff_raw,
+                    condition_ast=eff_ast,
                     trusted_admin_paths=trust_graph.trusted_paths,
-                    trusted_admin_branches=rule_trusted_branches,
-                    trusted_mod_branches=rule_trusted_mod_branches,
+                    trusted_admin_branches=eff_admin_branches,
+                    trusted_mod_branches=eff_mod_branches,
                     repo_context=repo_context,
                     is_write_only_intake=is_intake,
                     is_read_only_path=is_ro,
@@ -3845,13 +4097,15 @@ def build_firebase_targets(
                 ai_targets.append(ai_t)
                 continue
 
-            _, matched_rules = match_rules_for_spec(ai_spec)
+            _, matched_pairs = _match_rules_with_mappings(ai_spec)
             t_branches: List[ExprNode] = []
-            for mr in matched_rules:
+            for mr, mapping in matched_pairs:
                 ridx = rule_id_to_idx.get(id(mr))
                 if ridx is not None:
-                    t_branches.extend(trust_graph.trusted_branches_by_rule.get(ridx, []))
-                    t_branches.extend(trust_graph.trusted_mod_branches_by_rule.get(ridx, []))
+                    for tb in trust_graph.trusted_branches_by_rule.get(ridx, []):
+                        t_branches.append(_substitute_path_wildcards(tb, mapping))
+                    for mb in trust_graph.trusted_mod_branches_by_rule.get(ridx, []):
+                        t_branches.append(_substitute_path_wildcards(mb, mapping))
 
             is_contradiction, reason = _check_ai_firestore_contradiction(
                 ai_t.rule_ast,
@@ -3931,7 +4185,7 @@ def build_firebase_targets(
             _, matched = match_rules_for_spec(
                 type("_Spec", (), {"target": t.path, "operation": t.operation})()
             )
-            canon_op = _canonical_op_bucket(t.operation, matched)
+            canon_op = _canonical_op_bucket(t.operation, matched, target_path=t.path)
             key = (t.path, canon_op, _canonical_invariant_key(t.invariant_sql))
 
         if key not in seen_keys:
