@@ -2,6 +2,8 @@
 
 **MathGuard mathematically proves whether your PostgreSQL RLS policies, Firestore security rules, client app queries, and backend endpoints are both exploit-free and compatible before you deploy.**
 
+> **Try Live in Browser (No Install):** Paste `.sql` or `firestore.rules` (or upload files) -> [Launch MathGuard Web Demo](https://huggingface.co/spaces/SubodhDalvi/mathguard)
+
 ---
 
 ## What MathGuard Proves vs. What It Does Not Cover
