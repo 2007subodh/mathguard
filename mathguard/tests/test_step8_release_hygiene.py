@@ -16,7 +16,8 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 
 def test_version_flag_matches_pyproject() -> None:
     pyproject_text = (ROOT_DIR / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'version = "0.1.2"' in pyproject_text
+    assert 'version = "0.1.3"' in pyproject_text
+    assert '"tree-sitter-language-pack>=0.6.0,<2.0.0"' in pyproject_text
     assert 'license = { text = "MIT" }' in pyproject_text
 
     proc = subprocess.run(
@@ -27,7 +28,11 @@ def test_version_flag_matches_pyproject() -> None:
         timeout=20,
     )
     assert proc.returncode == 0, proc.stderr
-    assert "0.1.2" in proc.stdout
+    assert "0.1.3" in proc.stdout
+
+    from mathguard.src.ast_utils import get_ts_parser
+    for lang in ("typescript", "tsx", "javascript", "python", "dart"):
+        assert get_ts_parser(lang) is not None, f"Tree-sitter parser failed to load for {lang}"
 
 
 def test_gitignore_env_example_and_benchmark_anonymization() -> None:

@@ -22,7 +22,7 @@ from .policy_classifier import (
 
 
 SARIF_SCHEMA_URL = "https://json.schemastore.org/sarif-2.1.0.json"
-MATHGUARD_VERSION = "0.1.2"
+MATHGUARD_VERSION = "0.1.3"
 
 
 def normalize_sarif_uri(file_path: str, base_dir: Optional[str] = None) -> str:
